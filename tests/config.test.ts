@@ -1,0 +1,110 @@
+/**
+ * Unit tests for configuration resolution.
+ */
+
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { configFileCandidates, parseConfigFile, resolveConfig } from "../src/config.ts";
+import { DEFAULT_CONFIG, ENV_KEYS } from "../src/types.ts";
+
+function emptyEnv(): NodeJS.ProcessEnv {
+	return {};
+}
+
+function tempConfigDir(files: Record<string, unknown>): string {
+	const dir = mkdtempSync(join(tmpdir(), "loop-guard-"));
+	mkdirSync(join(dir, ".pi"), { recursive: true });
+	for (const [name, body] of Object.entries(files)) {
+		writeFileSync(join(dir, ".pi", name), JSON.stringify(body), "utf8");
+	}
+	return dir;
+}
+
+test("defaults are used when nothing is configured", () => {
+	assert.deepEqual(resolveConfig({ env: emptyEnv(), configFiles: [] }), DEFAULT_CONFIG);
+});
+
+test("environment variables override defaults", () => {
+	const config = resolveConfig({
+		env: {
+			[ENV_KEYS.mode]: "observe",
+			[ENV_KEYS.locale]: "ko",
+			[ENV_KEYS.maxTurns]: "7",
+			[ENV_KEYS.repeatToolThreshold]: "2",
+			[ENV_KEYS.cycleRepeats]: "4",
+		},
+		configFiles: [],
+	});
+	assert.equal(config.mode, "observe");
+	assert.equal(config.locale, "ko");
+	assert.equal(config.maxTurns, 7);
+	assert.equal(config.repeatToolThreshold, 2);
+	assert.equal(config.cycleRepeats, 4);
+});
+
+test("invalid environment values fall back to defaults", () => {
+	const config = resolveConfig({
+		env: {
+			[ENV_KEYS.mode]: "bogus",
+			[ENV_KEYS.locale]: "fr",
+			[ENV_KEYS.maxTurns]: "-3",
+			[ENV_KEYS.repeatToolThreshold]: "abc",
+		},
+		configFiles: [],
+	});
+	assert.equal(config.mode, DEFAULT_CONFIG.mode);
+	assert.equal(config.locale, DEFAULT_CONFIG.locale);
+	assert.equal(config.maxTurns, DEFAULT_CONFIG.maxTurns);
+	assert.equal(config.repeatToolThreshold, DEFAULT_CONFIG.repeatToolThreshold);
+});
+
+test("config file values are applied and env wins over the file", () => {
+	const dir = tempConfigDir({
+		"loop-guard.json": { mode: "observe", maxTurns: 30, repeatToolThreshold: 5 },
+	});
+	const files = configFileCandidates(dir, join(dir, "home"));
+	const fromFile = resolveConfig({ env: emptyEnv(), configFiles: files });
+	assert.equal(fromFile.mode, "observe");
+	assert.equal(fromFile.maxTurns, 30);
+	assert.equal(fromFile.repeatToolThreshold, 5);
+
+	const overridden = resolveConfig({
+		env: { [ENV_KEYS.maxTurns]: "9" },
+		configFiles: files,
+	});
+	assert.equal(overridden.maxTurns, 9);
+	assert.equal(overridden.mode, "observe");
+});
+
+test("project config overrides global config", () => {
+	const dir = tempConfigDir({ "loop-guard.json": { maxTurns: 5 } });
+	const home = join(dir, "home");
+	mkdirSync(join(home, ".pi"), { recursive: true });
+	writeFileSync(join(home, ".pi", "loop-guard.json"), JSON.stringify({ maxTurns: 50 }), "utf8");
+	const config = resolveConfig({ env: emptyEnv(), configFiles: configFileCandidates(dir, home) });
+	assert.equal(config.maxTurns, 5);
+});
+
+test("enabled:false is an alias for mode off", () => {
+	assert.equal(parseConfigFile('{"enabled": false}').mode, "off");
+	assert.equal(parseConfigFile('{"enabled": true}').mode, undefined);
+});
+
+test("malformed config files are ignored", () => {
+	assert.deepEqual(parseConfigFile("{ not json"), {});
+	assert.deepEqual(parseConfigFile("[]"), {});
+	assert.deepEqual(parseConfigFile("null"), {});
+	assert.deepEqual(parseConfigFile('{"maxTurns": "many"}'), {});
+});
+
+test("cycle settings are clamped to sane values", () => {
+	const config = resolveConfig({
+		env: { [ENV_KEYS.cycleRepeats]: "1", [ENV_KEYS.maxCycleLength]: "1" },
+		configFiles: [],
+	});
+	assert.equal(config.cycleRepeats, 2);
+	assert.equal(config.maxCycleLength, 2);
+});

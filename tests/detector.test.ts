@@ -1,0 +1,149 @@
+/**
+ * Unit tests for the pure loop detector.
+ * Run: node --test tests/
+ */
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { LoopDetector, type DetectorOptions, type ToolCallRecord } from "../src/detector.ts";
+
+const OPTIONS: DetectorOptions = {
+	repeatToolThreshold: 3,
+	repeatErrorThreshold: 3,
+	repeatAssistantThreshold: 3,
+	cycleRepeats: 3,
+	maxCycleLength: 3,
+};
+
+function record(toolName: string, input: unknown): ToolCallRecord {
+	return { toolName, signature: `${toolName}:${JSON.stringify(input)}` };
+}
+
+function makeDetector(overrides: Partial<DetectorOptions> = {}): LoopDetector {
+	return new LoopDetector({ ...OPTIONS, ...overrides });
+}
+
+test("consecutive identical tool calls trip at the threshold", () => {
+	const detector = makeDetector();
+	const call = record("read", { path: "a.ts" });
+	assert.equal(detector.recordToolCall(call), undefined);
+	assert.equal(detector.recordToolCall(call), undefined);
+	const detection = detector.recordToolCall(call);
+	assert.equal(detection?.kind, "tool-repeat");
+	assert.equal(detection?.count, 3);
+	assert.equal(detection?.toolName, "read");
+});
+
+test("a different tool call resets the consecutive streak", () => {
+	const detector = makeDetector();
+	const call = record("read", { path: "a.ts" });
+	detector.recordToolCall(call);
+	detector.recordToolCall(call);
+	detector.recordToolCall(record("read", { path: "b.ts" }));
+	assert.equal(detector.recordToolCall(call), undefined);
+	assert.equal(detector.snapshot().consecutiveToolCalls, 1);
+});
+
+test("alternating ABAB cycles trip after the configured number of cycles", () => {
+	const detector = makeDetector();
+	const a = record("read", { path: "a.ts" });
+	const b = record("bash", { command: "ls" });
+	const results = [a, b, a, b, a, b].map((call) => detector.recordToolCall(call));
+	assert.deepEqual(
+		results.map((detection) => detection?.kind),
+		[undefined, undefined, undefined, undefined, undefined, "tool-cycle"],
+	);
+	const detection = results.at(-1);
+	assert.equal(detection?.cycleLength, 2);
+	assert.equal(detection?.count, 3);
+	assert.equal(detection?.pattern, "read -> bash");
+});
+
+test("an incomplete alternating cycle does not trip", () => {
+	const detector = makeDetector();
+	const a = record("read", { path: "a.ts" });
+	const b = record("bash", { command: "ls" });
+	const results = [a, b, a, b, a].map((call) => detector.recordToolCall(call));
+	assert.ok(results.every((detection) => detection === undefined));
+});
+
+test("three-step cycles trip after three repetitions", () => {
+	const detector = makeDetector();
+	const calls = [
+		record("read", { path: "a.ts" }),
+		record("bash", { command: "ls" }),
+		record("grep", { pattern: "x" }),
+	];
+	const sequence = [...calls, ...calls, ...calls];
+	const detection = sequence
+		.map((call) => detector.recordToolCall(call))
+		.filter((entry) => entry !== undefined)
+		.at(-1);
+	assert.equal(detection?.kind, "tool-cycle");
+	assert.equal(detection?.cycleLength, 3);
+	assert.equal(detection?.pattern, "read -> bash -> grep");
+});
+
+test("cycle detection can be disabled with maxCycleLength below 2", () => {
+	const detector = makeDetector({ maxCycleLength: 1, cycleRepeats: 3 });
+	const a = record("read", { path: "a.ts" });
+	const b = record("bash", { command: "ls" });
+	const results = [a, b, a, b, a, b].map((call) => detector.recordToolCall(call));
+	assert.ok(results.every((detection) => detection === undefined));
+});
+
+test("consecutive identical errors trip and a different error resets the streak", () => {
+	const detector = makeDetector();
+	assert.equal(detector.recordToolError("bash:boom"), undefined);
+	assert.equal(detector.recordToolError("bash:boom"), undefined);
+	const detection = detector.recordToolError("bash:boom");
+	assert.equal(detection?.kind, "error-repeat");
+	assert.equal(detection?.count, 3);
+
+	assert.equal(detector.recordToolError("bash:other"), undefined);
+	assert.equal(detector.snapshot().consecutiveErrors, 1);
+});
+
+test("a successful tool execution clears the error streak", () => {
+	const detector = makeDetector();
+	detector.recordToolError("bash:boom");
+	detector.recordToolError("bash:boom");
+	detector.recordToolSuccess();
+	assert.equal(detector.recordToolError("bash:boom"), undefined);
+	assert.equal(detector.snapshot().consecutiveErrors, 1);
+});
+
+test("consecutive identical assistant responses trip", () => {
+	const detector = makeDetector();
+	assert.equal(detector.recordAssistantText("same"), undefined);
+	assert.equal(detector.recordAssistantText("same"), undefined);
+	const detection = detector.recordAssistantText("same");
+	assert.equal(detection?.kind, "assistant-repeat");
+	assert.equal(detection?.count, 3);
+});
+
+test("reset clears every counter and the tool history", () => {
+	const detector = makeDetector();
+	const call = record("read", { path: "a.ts" });
+	detector.recordToolCall(call);
+	detector.recordToolCall(call);
+	detector.recordToolError("bash:boom");
+	detector.recordAssistantText("same");
+	detector.reset();
+	assert.deepEqual(detector.snapshot(), {
+		consecutiveToolCalls: 0,
+		consecutiveErrors: 0,
+		consecutiveAssistantMessages: 0,
+		toolHistoryLength: 0,
+	});
+	assert.equal(detector.recordToolCall(call), undefined);
+});
+
+test("tool history stays bounded", () => {
+	const detector = makeDetector();
+	for (let index = 0; index < 100; index += 1) {
+		detector.recordToolCall(record("read", { path: `f${index}.ts` }));
+	}
+	const maxWindow = Math.max(OPTIONS.repeatToolThreshold, OPTIONS.maxCycleLength * OPTIONS.cycleRepeats);
+	assert.ok(detector.snapshot().toolHistoryLength <= maxWindow);
+});

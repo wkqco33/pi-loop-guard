@@ -1,0 +1,6 @@
+node_modules/
+*.tgz
+dist/
+.DS_Store
+*.log
+.pi/loop-guard.json
