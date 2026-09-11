@@ -94,3 +94,8 @@ coverage
 .directory
 .Trash-*
 .nfs*
+
+# Local secret material — never commit
+npm_token.txt
+*.token
+.npm-token
