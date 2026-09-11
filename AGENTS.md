@@ -89,6 +89,9 @@ Always:
   `npm run format:check`.
 - Formatter: oxfmt via `.oxfmtrc.json` — tabs, print width 80, double quotes,
   semicolons, trailing commas, LF. `.editorconfig` mirrors it.
+- Markdown is **excluded** from oxfmt: the editor's markdownlint autofix owns
+  `*.md` (tables are aligned differently by the two tools, and letting both run
+  makes `format:check` flap). Do not hand-align tables.
 - Prefer small pure functions with explicit return types on exported functions.
 - Keep line count low; if a function needs a paragraph of explanation, split it.
 

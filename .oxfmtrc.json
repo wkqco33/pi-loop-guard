@@ -7,5 +7,5 @@
 	"semi": true,
 	"trailingComma": "all",
 	"endOfLine": "lf",
-	"ignorePatterns": ["node_modules/**", "*.tgz", "package-lock.json"]
+	"ignorePatterns": ["node_modules/**", "*.tgz", "package-lock.json", "**/*.md"]
 }
