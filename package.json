@@ -1,61 +1,67 @@
 {
-  "name": "@wkqco33/pi-loop-guard",
-  "version": "0.1.0",
-  "description": "Pi extension that detects and stops agent loops: repeated tool calls, alternating call cycles, repeated errors, and repeated responses.",
-  "type": "module",
-  "license": "MIT",
-  "author": "wkqco33",
-  "keywords": [
-    "pi-package",
-    "pi-extension",
-    "pi",
-    "loop-detection",
-    "loop-guard",
-    "agent-guard",
-    "runaway-agent",
-    "guardrails"
-  ],
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/wkqco33/pi-loop-guard.git"
-  },
-  "homepage": "https://github.com/wkqco33/pi-loop-guard#readme",
-  "bugs": {
-    "url": "https://github.com/wkqco33/pi-loop-guard/issues"
-  },
-  "files": [
-    "extensions/",
-    "src/",
-    "README.md",
-    "README.ko.md",
-    "CHANGELOG.md",
-    "LICENSE"
-  ],
-  "pi": {
-    "extensions": [
-      "./extensions"
-    ]
-  },
-  "peerDependencies": {
-    "@earendil-works/pi-coding-agent": "*"
-  },
-  "devDependencies": {
-    "@earendil-works/pi-coding-agent": "^0.85.1",
-    "@types/node": "^24.0.0",
-    "typescript": "^7.0.0"
-  },
-  "engines": {
-    "node": ">=22.19.0"
-  },
-  "scripts": {
-    "test": "node --test \"tests/**/*.test.ts\"",
-    "test:watch": "node --test --watch \"tests/**/*.test.ts\"",
-    "typecheck": "tsc --noEmit",
-    "pack:check": "npm pack --dry-run",
-    "prepublishOnly": "npm run typecheck && npm test"
-  },
-  "publishConfig": {
-    "access": "public",
-    "provenance": true
-  }
+	"name": "@wkqco33/pi-loop-guard",
+	"version": "0.1.0",
+	"description": "Pi extension that detects and stops agent loops: repeated tool calls, alternating call cycles, repeated errors, and repeated responses.",
+	"keywords": [
+		"agent-guard",
+		"guardrails",
+		"loop-detection",
+		"loop-guard",
+		"pi",
+		"pi-extension",
+		"pi-package",
+		"runaway-agent"
+	],
+	"homepage": "https://github.com/wkqco33/pi-loop-guard#readme",
+	"bugs": {
+		"url": "https://github.com/wkqco33/pi-loop-guard/issues"
+	},
+	"license": "MIT",
+	"author": "wkqco33",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/wkqco33/pi-loop-guard.git"
+	},
+	"files": [
+		"extensions/",
+		"src/",
+		"README.md",
+		"README.ko.md",
+		"CHANGELOG.md",
+		"LICENSE"
+	],
+	"type": "module",
+	"publishConfig": {
+		"access": "public",
+		"provenance": true
+	},
+	"scripts": {
+		"test": "node --test \"tests/**/*.test.ts\"",
+		"test:watch": "node --test --watch \"tests/**/*.test.ts\"",
+		"coverage": "node --test --experimental-test-coverage \"tests/**/*.test.ts\"",
+		"typecheck": "tsc --noEmit",
+		"format": "oxfmt",
+		"format:check": "oxfmt --check",
+		"bench": "node --expose-gc bench/loop-guard.bench.mjs",
+		"verify": "npm run typecheck && npm run format:check && npm test",
+		"pack:check": "npm pack --dry-run",
+		"prepublishOnly": "npm run verify"
+	},
+	"devDependencies": {
+		"@earendil-works/pi-coding-agent": "^0.85.1",
+		"@types/node": "^24.0.0",
+		"oxfmt": "^0.67.0",
+		"typescript": "^7.0.0"
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-coding-agent": "*"
+	},
+	"engines": {
+		"node": ">=22.19.0"
+	},
+	"pi": {
+		"extensions": [
+			"./extensions"
+		]
+	}
 }

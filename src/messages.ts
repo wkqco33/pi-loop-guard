@@ -19,7 +19,11 @@ export interface Messages {
 	modeChanged: (mode: Mode) => string;
 	resetDone: string;
 	statusIdle: (mode: Mode) => string;
-	statusLine: (config: LoopGuardConfig, turns: number, streak: number) => string;
+	statusLine: (
+		config: LoopGuardConfig,
+		turns: number,
+		streak: number,
+	) => string;
 	unknownCommand: (arg: string) => string;
 	help: string;
 }
@@ -37,7 +41,8 @@ const en: Messages = {
 		`tool cycle repeated ${cycles} times (length ${cycleLength}): ${pattern}`,
 	errorRepeat: (tool, count, message) =>
 		`identical ${tool} error repeated ${count} times: ${message}`,
-	assistantRepeat: (count) => `identical assistant response repeated ${count} times`,
+	assistantRepeat: (count) =>
+		`identical assistant response repeated ${count} times`,
 	elapsedWarning: (seconds, intervalMs) =>
 		`agent run elapsed ${seconds}s (interval ${intervalMs}ms) — continuing while it makes progress`,
 	turnExceeded: (max, current) =>
@@ -63,7 +68,8 @@ const ko: Messages = {
 	toolRepeat: (tool, count) => `동일한 ${tool} 호출 ${count}회 반복`,
 	toolCycle: (pattern, cycles, cycleLength) =>
 		`도구 순환 패턴 ${cycles}회 반복 (길이 ${cycleLength}): ${pattern}`,
-	errorRepeat: (tool, count, message) => `동일한 ${tool} 오류 ${count}회 반복: ${message}`,
+	errorRepeat: (tool, count, message) =>
+		`동일한 ${tool} 오류 ${count}회 반복: ${message}`,
 	assistantRepeat: (count) => `동일한 assistant 응답 ${count}회 반복`,
 	elapsedWarning: (seconds, intervalMs) =>
 		`실행 시간 ${seconds}초 경과 (간격 ${intervalMs}ms) — 반복 없이 진행 중이면 계속합니다`,
@@ -86,10 +92,16 @@ export function messages(locale: Locale): Messages {
 }
 
 /** Turn a detection into a localized, human-readable reason. */
-export function describeDetection(dictionary: Messages, detection: Detection): string {
+export function describeDetection(
+	dictionary: Messages,
+	detection: Detection,
+): string {
 	switch (detection.kind) {
 		case "tool-repeat":
-			return dictionary.toolRepeat(detection.toolName ?? "tool", detection.count);
+			return dictionary.toolRepeat(
+				detection.toolName ?? "tool",
+				detection.count,
+			);
 		case "tool-cycle":
 			return dictionary.toolCycle(
 				detection.pattern ?? "?",

@@ -1,17 +1,44 @@
 /**
- * Text helpers shared by the detector and the extension entry point.
- * Pure functions only — safe to unit test without a pi runtime.
+ * Text and signature helpers. Pure functions; no pi runtime required.
  */
 
-/** Deterministic JSON serialization so key order cannot hide a repeated call. */
-export function stableJson(value: unknown): string {
-	if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
-	if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+/**
+ * Depth cap for `stableJson`. Beyond this a fixed marker is emitted, because
+ * both our recursion and native `JSON.stringify` overflow the stack at roughly
+ * 5k nesting levels.
+ */
+const MAX_JSON_DEPTH = 64;
+const DEPTH_MARKER = '"[deep]"';
+
+function stableJsonAt(value: unknown, depth: number): string {
+	if (value === null || typeof value !== "object") {
+		return JSON.stringify(value) ?? "null";
+	}
+	if (depth >= MAX_JSON_DEPTH) return DEPTH_MARKER;
+	if (Array.isArray(value)) {
+		return `[${value.map((entry) => stableJsonAt(entry, depth + 1)).join(",")}]`;
+	}
 	const record = value as Record<string, unknown>;
 	return `{${Object.keys(record)
 		.sort()
-		.map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`)
+		.map(
+			(key) => `${JSON.stringify(key)}:${stableJsonAt(record[key], depth + 1)}`,
+		)
 		.join(",")}}`;
+}
+
+/** Deterministic JSON with sorted keys, so key order cannot hide a repeated call. */
+export function stableJson(value: unknown): string {
+	return stableJsonAt(value, 0);
+}
+
+/** Comparison signature for a tool call. Never throws, whatever the input. */
+export function toolSignature(toolName: string, input: unknown): string {
+	try {
+		return `${toolName}:${stableJson(input)}`;
+	} catch {
+		return `${toolName}:[unserializable]`;
+	}
 }
 
 /** Extract plain text from a pi message/content payload. */
@@ -35,8 +62,8 @@ export function normalizeText(value: string): string {
 }
 
 /**
- * Build a stable key for an error so near-identical failures (differing only in
- * line numbers, counters or paths) group together.
+ * Error key that groups near-identical failures: digits collapse, so
+ * `error at line 12` and `error at line 47` share a key.
  */
 export function normalizeErrorKey(toolName: string, text: string): string {
 	const normalized = normalizeText(text)
@@ -46,12 +73,15 @@ export function normalizeErrorKey(toolName: string, text: string): string {
 	return `${toolName}:${normalized}`;
 }
 
-/** Best-effort error text extraction from a `tool_execution_end` result. */
+/** Best-effort error text from a `tool_execution_end` result. */
 export function errorText(result: unknown): string {
-	const payload = result as { content?: unknown; details?: unknown } | undefined;
+	const payload = result as
+		| { content?: unknown; details?: unknown }
+		| undefined;
 	const fromContent = normalizeText(textFromContent(payload?.content));
 	if (fromContent) return fromContent;
-	if (typeof payload?.details === "string") return normalizeText(payload.details);
+	if (typeof payload?.details === "string")
+		return normalizeText(payload.details);
 	if (payload?.details && typeof payload.details === "object") {
 		return normalizeText(stableJson(payload.details)).slice(0, 400);
 	}

@@ -1,21 +1,18 @@
 /**
- * LoopGuard configuration model.
- *
- * Precedence (lowest to highest):
- *   built-in defaults < config file < environment variables < runtime command
+ * Configuration model. Precedence: defaults < config file < env < runtime command.
  */
 
 export type Mode = "on" | "off" | "observe";
 export type Locale = "en" | "ko";
 
 export interface LoopGuardConfig {
-	/** Runtime behaviour: `on` blocks, `observe` only notifies, `off` disables. */
+	/** `on` blocks, `observe` only notifies, `off` disables. */
 	mode: Mode;
-	/** Language for user-facing notifications. */
+	/** Notification language. */
 	locale: Locale;
-	/** Soft threshold: warn once the agent run exceeds this many turns. */
+	/** Soft threshold: warn past this many turns in a run. */
 	maxTurns: number;
-	/** Soft threshold: warn every N ms while an agent run is in flight. */
+	/** Soft threshold: warn every N ms while a run is in flight. */
 	turnTimeoutMs: number;
 	/** Consecutive identical tool calls (A A A) before a hard stop. */
 	repeatToolThreshold: number;
@@ -23,9 +20,9 @@ export interface LoopGuardConfig {
 	repeatErrorThreshold: number;
 	/** Consecutive identical assistant responses before a hard stop. */
 	repeatAssistantThreshold: number;
-	/** Full repetitions of an alternating/cyclic tool pattern (AB AB AB) before a hard stop. */
+	/** Full repetitions of a cycle (AB AB AB) before a hard stop. */
 	cycleRepeats: number;
-	/** Longest repeating cycle length to look for (2 = ABAB, 3 = ABCABC). */
+	/** Longest cycle length to look for (2 = ABAB, 3 = ABCABC). */
 	maxCycleLength: number;
 }
 

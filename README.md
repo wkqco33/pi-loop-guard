@@ -29,14 +29,14 @@ Reload a running pi session with `/reload`, or restart pi.
 
 ## What it detects
 
-| Signal | Pattern | Default | Action |
-| --- | --- | --- | --- |
-| Repeated tool call | `A A A` | 3 in a row | **block + abort** |
-| Repeating tool cycle | `A B A B A B`, `A B C A B C …` | 3 full cycles (cycle length ≤ 3) | **block + abort** |
-| Repeated tool error | same error 3× in a row | 3 in a row | **abort** |
-| Repeated assistant response | identical text 3× in a row | 3 in a row | **abort** |
-| Turn count | > 12 turns in a run | 12 | warn only |
-| Elapsed time | > 180 s in a run | 180 s | warn only |
+| Signal                      | Pattern                        | Default                          | Action            |
+| --------------------------- | ------------------------------ | -------------------------------- | ----------------- |
+| Repeated tool call          | `A A A`                        | 3 in a row                       | **block + abort** |
+| Repeating tool cycle        | `A B A B A B`, `A B C A B C …` | 3 full cycles (cycle length ≤ 3) | **block + abort** |
+| Repeated tool error         | same error 3× in a row         | 3 in a row                       | **abort**         |
+| Repeated assistant response | identical text 3× in a row     | 3 in a row                       | **abort**         |
+| Turn count                  | > 12 turns in a run            | 12                               | warn only         |
+| Elapsed time                | > 180 s in a run               | 180 s                            | warn only         |
 
 Tool calls are compared by tool name **and** a deterministic serialization of the
 arguments, so `read(a.ts)` and `read(b.ts)` are different calls.
@@ -49,11 +49,11 @@ making progress is allowed to finish. Only genuine repeat patterns hard-stop.
 
 ## Modes
 
-| Mode | Behaviour |
-| --- | --- |
-| `on` (default) | Report and hard-stop loops |
-| `observe` | Report loops but never block or abort — use this first on a new machine |
-| `off` | Disabled entirely, including the system-prompt hint |
+| Mode           | Behaviour                                                               |
+| -------------- | ----------------------------------------------------------------------- |
+| `on` (default) | Report and hard-stop loops                                              |
+| `observe`      | Report loops but never block or abort — use this first on a new machine |
+| `off`          | Disabled entirely, including the system-prompt hint                     |
 
 Start with `observe` for a few days, then switch to `on` once you trust the
 signal on your workloads.
@@ -78,15 +78,15 @@ Project settings override global settings.
 
 ```json
 {
-  "mode": "on",
-  "locale": "en",
-  "maxTurns": 12,
-  "turnTimeoutMs": 180000,
-  "repeatToolThreshold": 3,
-  "repeatErrorThreshold": 3,
-  "repeatAssistantThreshold": 3,
-  "cycleRepeats": 3,
-  "maxCycleLength": 3
+ "mode": "on",
+ "locale": "en",
+ "maxTurns": 12,
+ "turnTimeoutMs": 180000,
+ "repeatToolThreshold": 3,
+ "repeatErrorThreshold": 3,
+ "repeatAssistantThreshold": 3,
+ "cycleRepeats": 3,
+ "maxCycleLength": 3
 }
 ```
 
@@ -126,8 +126,8 @@ built-in defaults  <  config file  <  environment variables  <  /loop-guard comm
 
 1. `before_agent_start` appends a short "don't loop, report blockers" hint to the
    system prompt.
-2. `tool_call` records `toolName + stableJson(input)` and checks for consecutive
-   repeats and repeating cycles.
+2. `tool_call` records a digested `toolName + stableJson(input)` signature and
+   checks for consecutive repeats and repeating cycles.
 3. `tool_execution_end` tracks consecutive identical failures; any success clears
    the streak.
 4. `message_end` compares finalized assistant text.
@@ -152,13 +152,15 @@ why it is exhaustively unit-tested.
 
 ```bash
 npm install
-npm run typecheck
-npm test
+npm run verify        # typecheck + format:check + tests
+npm run coverage      # 100% line coverage on src/
+npm run bench         # hot-path micro-benchmarks
 npm run pack:check
 ```
 
 Tests use the Node.js built-in test runner with native TypeScript type-stripping —
-no test framework dependency.
+no test framework dependency. Contributors and agents must follow
+[AGENTS.md](AGENTS.md).
 
 ## License
 

@@ -1,13 +1,8 @@
 /**
- * Pure loop-detection state machine.
+ * Pure loop-detection state machine. No pi runtime, so it is directly testable.
  *
- * Signals, in increasing subtlety:
- *   1. consecutive identical tool calls            A A A
- *   2. repeating tool cycles                       A B A B A B / A B C A B C ...
- *   3. consecutive identical tool errors
- *   4. consecutive identical assistant responses
- *
- * The detector never touches the pi runtime, which keeps it trivially testable.
+ * Signals: consecutive tool calls (A A A), repeating tool cycles (ABAB, ABCABC),
+ * consecutive tool errors, consecutive assistant responses.
  */
 
 export type DetectionKind =
@@ -18,15 +13,15 @@ export type DetectionKind =
 
 export interface Detection {
 	kind: DetectionKind;
-	/** Number of consecutive repeats (tool-repeat/error-repeat/assistant-repeat) or full cycles. */
+	/** Repeats, or full cycles for `tool-cycle`. */
 	count: number;
 	/** Tool name for tool-related detections. */
 	toolName?: string;
 	/** Cycle length for `tool-cycle` (2 = ABAB). */
 	cycleLength?: number;
-	/** Human-readable cycle pattern such as `read -> bash`. */
+	/** Display pattern such as `read -> bash`. */
 	pattern?: string;
-	/** Normalized error key for `error-repeat`. */
+	/** Normalized key for `error-repeat`. */
 	errorKey?: string;
 }
 
@@ -118,8 +113,13 @@ export class LoopDetector {
 			this.lastAssistantText = text;
 			this.consecutiveAssistantMessages = 1;
 		}
-		if (this.consecutiveAssistantMessages >= this.options.repeatAssistantThreshold) {
-			return { kind: "assistant-repeat", count: this.consecutiveAssistantMessages };
+		if (
+			this.consecutiveAssistantMessages >= this.options.repeatAssistantThreshold
+		) {
+			return {
+				kind: "assistant-repeat",
+				count: this.consecutiveAssistantMessages,
+			};
 		}
 		return undefined;
 	}
@@ -155,9 +155,8 @@ export class LoopDetector {
 	}
 
 	/**
-	 * Look for `N` full repetitions of a cycle of length 2..maxCycleLength at the
-	 * tail of the tool history. Consecutive repeats (length 1) are handled by
-	 * `repeatToolThreshold` so they can use a tighter bound.
+	 * Match `cycleRepeats` full repetitions of a cycle of length 2..maxCycleLength
+	 * at the tail of the history. Length 1 is `repeatToolThreshold`.
 	 */
 	private detectCycle(): Detection | undefined {
 		const history = this.toolHistory;

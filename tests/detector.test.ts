@@ -5,7 +5,11 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LoopDetector, type DetectorOptions, type ToolCallRecord } from "../src/detector.ts";
+import {
+	LoopDetector,
+	type DetectorOptions,
+	type ToolCallRecord,
+} from "../src/detector.ts";
 
 const OPTIONS: DetectorOptions = {
 	repeatToolThreshold: 3,
@@ -48,7 +52,9 @@ test("alternating ABAB cycles trip after the configured number of cycles", () =>
 	const detector = makeDetector();
 	const a = record("read", { path: "a.ts" });
 	const b = record("bash", { command: "ls" });
-	const results = [a, b, a, b, a, b].map((call) => detector.recordToolCall(call));
+	const results = [a, b, a, b, a, b].map((call) =>
+		detector.recordToolCall(call),
+	);
 	assert.deepEqual(
 		results.map((detection) => detection?.kind),
 		[undefined, undefined, undefined, undefined, undefined, "tool-cycle"],
@@ -88,7 +94,9 @@ test("cycle detection can be disabled with maxCycleLength below 2", () => {
 	const detector = makeDetector({ maxCycleLength: 1, cycleRepeats: 3 });
 	const a = record("read", { path: "a.ts" });
 	const b = record("bash", { command: "ls" });
-	const results = [a, b, a, b, a, b].map((call) => detector.recordToolCall(call));
+	const results = [a, b, a, b, a, b].map((call) =>
+		detector.recordToolCall(call),
+	);
 	assert.ok(results.every((detection) => detection === undefined));
 });
 
@@ -144,6 +152,9 @@ test("tool history stays bounded", () => {
 	for (let index = 0; index < 100; index += 1) {
 		detector.recordToolCall(record("read", { path: `f${index}.ts` }));
 	}
-	const maxWindow = Math.max(OPTIONS.repeatToolThreshold, OPTIONS.maxCycleLength * OPTIONS.cycleRepeats);
+	const maxWindow = Math.max(
+		OPTIONS.repeatToolThreshold,
+		OPTIONS.maxCycleLength * OPTIONS.cycleRepeats,
+	);
 	assert.ok(detector.snapshot().toolHistoryLength <= maxWindow);
 });

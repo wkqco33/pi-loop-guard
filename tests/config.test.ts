@@ -7,7 +7,11 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { configFileCandidates, parseConfigFile, resolveConfig } from "../src/config.ts";
+import {
+	configFileCandidates,
+	parseConfigFile,
+	resolveConfig,
+} from "../src/config.ts";
 import { DEFAULT_CONFIG, ENV_KEYS } from "../src/types.ts";
 
 function emptyEnv(): NodeJS.ProcessEnv {
@@ -24,7 +28,10 @@ function tempConfigDir(files: Record<string, unknown>): string {
 }
 
 test("defaults are used when nothing is configured", () => {
-	assert.deepEqual(resolveConfig({ env: emptyEnv(), configFiles: [] }), DEFAULT_CONFIG);
+	assert.deepEqual(
+		resolveConfig({ env: emptyEnv(), configFiles: [] }),
+		DEFAULT_CONFIG,
+	);
 });
 
 test("environment variables override defaults", () => {
@@ -63,7 +70,11 @@ test("invalid environment values fall back to defaults", () => {
 
 test("config file values are applied and env wins over the file", () => {
 	const dir = tempConfigDir({
-		"loop-guard.json": { mode: "observe", maxTurns: 30, repeatToolThreshold: 5 },
+		"loop-guard.json": {
+			mode: "observe",
+			maxTurns: 30,
+			repeatToolThreshold: 5,
+		},
 	});
 	const files = configFileCandidates(dir, join(dir, "home"));
 	const fromFile = resolveConfig({ env: emptyEnv(), configFiles: files });
@@ -83,8 +94,15 @@ test("project config overrides global config", () => {
 	const dir = tempConfigDir({ "loop-guard.json": { maxTurns: 5 } });
 	const home = join(dir, "home");
 	mkdirSync(join(home, ".pi"), { recursive: true });
-	writeFileSync(join(home, ".pi", "loop-guard.json"), JSON.stringify({ maxTurns: 50 }), "utf8");
-	const config = resolveConfig({ env: emptyEnv(), configFiles: configFileCandidates(dir, home) });
+	writeFileSync(
+		join(home, ".pi", "loop-guard.json"),
+		JSON.stringify({ maxTurns: 50 }),
+		"utf8",
+	);
+	const config = resolveConfig({
+		env: emptyEnv(),
+		configFiles: configFileCandidates(dir, home),
+	});
 	assert.equal(config.maxTurns, 5);
 });
 

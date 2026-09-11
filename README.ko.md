@@ -28,14 +28,14 @@ pi -e npm:@wkqco33/pi-loop-guard
 
 ## 감지 항목
 
-| 신호 | 패턴 | 기본값 | 동작 |
-| --- | --- | --- | --- |
-| 동일 도구 반복 | `A A A` | 연속 3회 | **차단 + 중단** |
-| 도구 순환 반복 | `A B A B A B`, `A B C A B C …` | 3회 순환 (순환 길이 ≤ 3) | **차단 + 중단** |
-| 동일 오류 반복 | 같은 오류 연속 3회 | 연속 3회 | **중단** |
-| 동일 assistant 응답 | 같은 텍스트 연속 3회 | 연속 3회 | **중단** |
-| turn 수 | 한 실행에서 12 초과 | 12 | 경고만 |
-| 실행 시간 | 한 실행에서 180초 초과 | 180초 | 경고만 |
+| 신호                | 패턴                           | 기본값                   | 동작            |
+| ------------------- | ------------------------------ | ------------------------ | --------------- |
+| 동일 도구 반복      | `A A A`                        | 연속 3회                 | **차단 + 중단** |
+| 도구 순환 반복      | `A B A B A B`, `A B C A B C …` | 3회 순환 (순환 길이 ≤ 3) | **차단 + 중단** |
+| 동일 오류 반복      | 같은 오류 연속 3회             | 연속 3회                 | **중단**        |
+| 동일 assistant 응답 | 같은 텍스트 연속 3회           | 연속 3회                 | **중단**        |
+| turn 수             | 한 실행에서 12 초과            | 12                       | 경고만          |
+| 실행 시간           | 한 실행에서 180초 초과         | 180초                    | 경고만          |
 
 도구 호출은 도구 이름과 인자의 결정적 직렬화를 함께 비교하므로 `read(a.ts)`와
 `read(b.ts)`는 서로 다른 호출입니다.
@@ -48,11 +48,11 @@ turn 수와 실행 시간은 의도적으로 **소프트** 신호입니다. 진�
 
 ## 모드
 
-| 모드 | 동작 |
-| --- | --- |
-| `on` (기본) | 반복을 알리고 하드 중단 |
-| `observe` | 반복을 알리되 차단/중단하지 않음 — 새 환경에서 먼저 권장 |
-| `off` | 시스템 프롬프트 힌트를 포함해 완전 비활성화 |
+| 모드        | 동작                                                     |
+| ----------- | -------------------------------------------------------- |
+| `on` (기본) | 반복을 알리고 하드 중단                                  |
+| `observe`   | 반복을 알리되 차단/중단하지 않음 — 새 환경에서 먼저 권장 |
+| `off`       | 시스템 프롬프트 힌트를 포함해 완전 비활성화              |
 
 새 PC에서는 `observe`로 며칠 사용해 오탐을 확인한 뒤 `on`으로 전환하는 것을
 권장합니다.
@@ -77,15 +77,15 @@ turn 수와 실행 시간은 의도적으로 **소프트** 신호입니다. 진�
 
 ```json
 {
-  "mode": "on",
-  "locale": "ko",
-  "maxTurns": 12,
-  "turnTimeoutMs": 180000,
-  "repeatToolThreshold": 3,
-  "repeatErrorThreshold": 3,
-  "repeatAssistantThreshold": 3,
-  "cycleRepeats": 3,
-  "maxCycleLength": 3
+ "mode": "on",
+ "locale": "ko",
+ "maxTurns": 12,
+ "turnTimeoutMs": 180000,
+ "repeatToolThreshold": 3,
+ "repeatErrorThreshold": 3,
+ "repeatAssistantThreshold": 3,
+ "cycleRepeats": 3,
+ "maxCycleLength": 3
 }
 ```
 
@@ -125,8 +125,8 @@ export PI_LOOP_GUARD_REPEAT_ASSISTANT=2
 
 1. `before_agent_start`에서 시스템 프롬프트에 "반복하지 말고 막힌 점을 보고하라"는
    짧은 힌트를 덧붙입니다.
-2. `tool_call`에서 `toolName + stableJson(input)`을 기록하고 연속 반복과 순환
-   패턴을 확인합니다.
+2. `tool_call`에서 `toolName + stableJson(input)` 서명을 다이제스트로 기록하고 연속
+   반복과 순환 패턴을 확인합니다.
 3. `tool_execution_end`에서 연속 동일 실패를 추적하고, 성공하면 streak를
    초기화합니다.
 4. `message_end`에서 최종 assistant 텍스트를 비교합니다.
@@ -151,13 +151,15 @@ export PI_LOOP_GUARD_REPEAT_ASSISTANT=2
 
 ```bash
 npm install
-npm run typecheck
-npm test
+npm run verify        # typecheck + format:check + 테스트
+npm run coverage      # src/ 100% 라인 커버리지
+npm run bench         # 핫패스 마이크로 벤치마크
 npm run pack:check
 ```
 
 테스트는 Node.js 내장 테스트 러너와 네이티브 TypeScript type-stripping을 사용하며
-테스트 프레임워크 의존성이 없습니다.
+테스트 프레임워크 의존성이 없습니다. 기여자와 에이전트는
+[AGENTS.md](AGENTS.md)를 따라야 합니다.
 
 ## 라이선스
 

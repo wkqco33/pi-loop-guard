@@ -1,14 +1,17 @@
 /**
  * Configuration resolution: defaults -> config file -> environment -> runtime.
- *
- * Node built-in imports (`node:fs`, `node:os`, `node:path`) are typed through
- * `@types/node`, which is declared in `tsconfig.json` via `"types": ["node"]`.
  */
 
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_CONFIG, ENV_KEYS, type Locale, type LoopGuardConfig, type Mode } from "./types.ts";
+import {
+	DEFAULT_CONFIG,
+	ENV_KEYS,
+	type Locale,
+	type LoopGuardConfig,
+	type Mode,
+} from "./types.ts";
 
 const MODES: readonly Mode[] = ["on", "off", "observe"];
 const LOCALES: readonly Locale[] = ["en", "ko"];
@@ -26,16 +29,21 @@ const NUMERIC_KEYS = [
 type NumericKey = (typeof NUMERIC_KEYS)[number];
 
 function isMode(value: unknown): value is Mode {
-	return typeof value === "string" && (MODES as readonly string[]).includes(value);
+	return (
+		typeof value === "string" && (MODES as readonly string[]).includes(value)
+	);
 }
 
 function isLocale(value: unknown): value is Locale {
-	return typeof value === "string" && (LOCALES as readonly string[]).includes(value);
+	return (
+		typeof value === "string" && (LOCALES as readonly string[]).includes(value)
+	);
 }
 
 function positiveInt(value: unknown): number | undefined {
 	const parsed = typeof value === "string" ? Number(value) : value;
-	if (typeof parsed !== "number" || !Number.isFinite(parsed) || parsed <= 0) return undefined;
+	if (typeof parsed !== "number" || !Number.isFinite(parsed) || parsed <= 0)
+		return undefined;
 	return Math.floor(parsed);
 }
 
@@ -64,8 +72,14 @@ export function parseConfigFile(raw: string): Partial<LoopGuardConfig> {
 }
 
 /** Candidate config file locations, lowest priority first. */
-export function configFileCandidates(cwd: string, home: string = homedir()): string[] {
-	return [join(home, ".pi", "loop-guard.json"), join(cwd, ".pi", "loop-guard.json")];
+export function configFileCandidates(
+	cwd: string,
+	home: string = homedir(),
+): string[] {
+	return [
+		join(home, ".pi", "loop-guard.json"),
+		join(cwd, ".pi", "loop-guard.json"),
+	];
 }
 
 function readConfigFiles(paths: readonly string[]): Partial<LoopGuardConfig> {
@@ -90,13 +104,18 @@ export interface ResolveConfigOptions {
 }
 
 /** Resolve the effective configuration. Pure with respect to its inputs. */
-export function resolveConfig(options: ResolveConfigOptions = {}): LoopGuardConfig {
+export function resolveConfig(
+	options: ResolveConfigOptions = {},
+): LoopGuardConfig {
 	const env = options.env ?? process.env;
 	const cwd = options.cwd ?? process.cwd();
 	const configFiles =
 		options.configFiles ?? configFileCandidates(cwd, options.home ?? homedir());
 
-	const config: LoopGuardConfig = { ...DEFAULT_CONFIG, ...readConfigFiles(configFiles) };
+	const config: LoopGuardConfig = {
+		...DEFAULT_CONFIG,
+		...readConfigFiles(configFiles),
+	};
 
 	const envMode = env[ENV_KEYS.mode];
 	if (isMode(envMode)) config.mode = envMode;
@@ -108,8 +127,7 @@ export function resolveConfig(options: ResolveConfigOptions = {}): LoopGuardConf
 		if (value !== undefined) config[key] = value;
 	}
 
-	// A cycle needs at least two repeats to mean anything, and a cycle length of
-	// at least two entries; clamp nonsense instead of silently mis-detecting.
+	// Clamp nonsense so a cycle always needs at least two entries and two repeats.
 	if (config.cycleRepeats < 2) config.cycleRepeats = 2;
 	if (config.maxCycleLength < 2) config.maxCycleLength = 2;
 	return config;

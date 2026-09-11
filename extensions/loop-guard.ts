@@ -6,11 +6,21 @@
  * Turn count and elapsed time are soft signals that only warn.
  */
 
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type {
+	ExtensionAPI,
+	ExtensionContext,
+} from "@earendil-works/pi-coding-agent";
 import { resolveConfig } from "../src/config.ts";
 import { LoopDetector, type Detection } from "../src/detector.ts";
+import { digestSignature } from "../src/digest.ts";
 import { describeDetection, messages, type Messages } from "../src/messages.ts";
-import { errorText, normalizeErrorKey, normalizeText, stableJson, textFromContent } from "../src/text.ts";
+import {
+	errorText,
+	normalizeErrorKey,
+	normalizeText,
+	textFromContent,
+	toolSignature,
+} from "../src/text.ts";
 import type { LoopGuardConfig, Mode } from "../src/types.ts";
 
 /** Re-warn every N turns after the soft turn limit is crossed. */
@@ -63,7 +73,11 @@ export default function loopGuard(pi: ExtensionAPI): void {
 		const snapshot = detector.snapshot();
 		ctx.ui.setStatus(
 			"loop-guard",
-			dictionary().statusLine(config, state.turnCount, snapshot.consecutiveToolCalls),
+			dictionary().statusLine(
+				config,
+				state.turnCount,
+				snapshot.consecutiveToolCalls,
+			),
 		);
 	};
 
@@ -99,7 +113,10 @@ export default function loopGuard(pi: ExtensionAPI): void {
 	 * Shared handling for non-tool-call detections. Returns true when the run was
 	 * hard-stopped. In observe mode the detection is reported but never acted on.
 	 */
-	const handleDetection = (ctx: ExtensionContext, detection: Detection): boolean => {
+	const handleDetection = (
+		ctx: ExtensionContext,
+		detection: Detection,
+	): boolean => {
 		const reason = describeDetection(dictionary(), detection);
 		if (config.mode === "observe") {
 			notify(ctx, `${reason} ${dictionary().observeSuffix}`, "info");
@@ -111,7 +128,9 @@ export default function loopGuard(pi: ExtensionAPI): void {
 
 	pi.on("before_agent_start", async (event) => {
 		if (config.mode === "off") return;
-		return { systemPrompt: `${event.systemPrompt}\n\n${dictionary().systemPrompt}` };
+		return {
+			systemPrompt: `${event.systemPrompt}\n\n${dictionary().systemPrompt}`,
+		};
 	});
 
 	pi.on("agent_start", async (_event, ctx) => {
@@ -132,15 +151,25 @@ export default function loopGuard(pi: ExtensionAPI): void {
 				state.turnCount - state.lastTurnWarnAt >= TURN_WARN_INTERVAL
 			) {
 				state.lastTurnWarnAt = state.turnCount;
-				notify(ctx, dictionary().turnExceeded(config.maxTurns, state.turnCount), "warning");
+				notify(
+					ctx,
+					dictionary().turnExceeded(config.maxTurns, state.turnCount),
+					"warning",
+				);
 			}
 		}
 	});
 
 	pi.on("tool_call", async (event, ctx) => {
 		if (!state || state.tripped || config.mode === "off") return;
-		const signature = `${event.toolName}:${stableJson(event.input)}`;
-		const detection = detector.recordToolCall({ toolName: event.toolName, signature });
+		// The signature embeds the full arguments, so digest it: history keeps nine.
+		const signature = digestSignature(
+			toolSignature(event.toolName, event.input),
+		);
+		const detection = detector.recordToolCall({
+			toolName: event.toolName,
+			signature,
+		});
 		updateStatus(ctx);
 		if (!detection) return;
 
@@ -161,7 +190,9 @@ export default function loopGuard(pi: ExtensionAPI): void {
 		}
 		const message = errorText(event.result);
 		if (!message) return;
-		const detection = detector.recordToolError(normalizeErrorKey(event.toolName, message));
+		const detection = detector.recordToolError(
+			normalizeErrorKey(event.toolName, message),
+		);
 		if (!detection) return;
 		handleDetection(ctx, detection);
 	});
@@ -237,7 +268,11 @@ export default function loopGuard(pi: ExtensionAPI): void {
 				return;
 			}
 
-			notify(ctx, `${dictionary().unknownCommand(command)} — ${dictionary().help}`, "warning");
+			notify(
+				ctx,
+				`${dictionary().unknownCommand(command)} — ${dictionary().help}`,
+				"warning",
+			);
 		},
 	});
 }

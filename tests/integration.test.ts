@@ -26,6 +26,8 @@ interface Harness {
 	statuses: (string | undefined)[];
 	commands: Map<string, RegisteredCommand>;
 	invoke: (name: string, args: string) => Promise<void>;
+	/** Make `ctx.abort()` throw, to exercise the best-effort catch. */
+	setAbortThrows: (value: boolean) => void;
 	/** Present so the real factory can be called with the fake host. */
 	pi: unknown;
 }
@@ -47,11 +49,13 @@ function makeHarness(): Harness {
 	const statuses: (string | undefined)[] = [];
 	const commands = new Map<string, RegisteredCommand>();
 	let aborted = 0;
+	let abortThrows = false;
 
 	const fakeCtx = {
 		hasUI: true,
 		abort: () => {
 			aborted += 1;
+			if (abortThrows) throw new Error("abort failed");
 		},
 		ui: {
 			notify: (message: string, level: string) => {
@@ -89,6 +93,9 @@ function makeHarness(): Harness {
 		abortCount: () => aborted,
 		statuses,
 		commands,
+		setAbortThrows: (value: boolean) => {
+			abortThrows = value;
+		},
 		pi: fakePi,
 		invoke: async (name: string, args: string) => {
 			const command = commands.get(name);
@@ -120,18 +127,28 @@ test("soft turn limit warns without aborting or blocking tool calls", async () =
 	await harness.emit("turn_start", { turnIndex: 0 });
 	await harness.emit("turn_start", { turnIndex: 1 });
 	await harness.emit("turn_start", { turnIndex: 2 });
-	assert.equal(warnings(harness).length, 0, "no warning before crossing the limit");
+	assert.equal(
+		warnings(harness).length,
+		0,
+		"no warning before crossing the limit",
+	);
 
 	await harness.emit("turn_start", { turnIndex: 3 });
 	assert.equal(harness.abortCount(), 0);
-	assert.ok(warnings(harness).some((entry) => entry.message.includes("exceeds")));
+	assert.ok(
+		warnings(harness).some((entry) => entry.message.includes("exceeds")),
+	);
 	assert.equal(errors(harness).length, 0);
 
 	const blocked = await harness.emit("tool_call", {
 		toolName: "read",
 		input: { path: "a.ts" },
 	});
-	assert.equal(blocked, undefined, "tool calls stay allowed past the soft limit");
+	assert.equal(
+		blocked,
+		undefined,
+		"tool calls stay allowed past the soft limit",
+	);
 });
 
 test("elapsed-time warnings repeat without aborting", async () => {
@@ -139,7 +156,8 @@ test("elapsed-time warnings repeat without aborting", async () => {
 	await sleep(2600);
 	assert.equal(harness.abortCount(), 0);
 	assert.ok(
-		warnings(harness).filter((entry) => entry.message.includes("elapsed")).length >= 2,
+		warnings(harness).filter((entry) => entry.message.includes("elapsed"))
+			.length >= 2,
 		"elapsed warning repeats",
 	);
 	assert.equal(errors(harness).length, 0);
@@ -150,9 +168,10 @@ test("repeated identical tool calls are blocked and terminate the run", async ()
 	const input = { path: "same.ts" };
 	await harness.emit("tool_call", { toolName: "read", input });
 	await harness.emit("tool_call", { toolName: "read", input });
-	const third = (await harness.emit("tool_call", { toolName: "read", input })) as
-		| { block?: boolean; terminate?: boolean; reason?: string }
-		| undefined;
+	const third = (await harness.emit("tool_call", {
+		toolName: "read",
+		input,
+	})) as { block?: boolean; terminate?: boolean; reason?: string } | undefined;
 	assert.equal(third?.block, true);
 	assert.equal(third?.terminate, true);
 	assert.equal(harness.abortCount(), 1);
@@ -163,7 +182,10 @@ test("alternating tool cycles are blocked", async () => {
 	const sequence = ["read", "bash", "read", "bash", "read", "bash"];
 	let last: unknown;
 	for (const toolName of sequence) {
-		last = await harness.emit("tool_call", { toolName, input: { n: toolName } });
+		last = await harness.emit("tool_call", {
+			toolName,
+			input: { n: toolName },
+		});
 	}
 	assert.deepEqual(last, {
 		block: true,
@@ -175,19 +197,33 @@ test("alternating tool cycles are blocked", async () => {
 
 test("repeated identical tool errors stop the run", async () => {
 	const harness = await boot();
-	const event = { toolName: "bash", isError: true, result: { content: "boom" } };
+	const event = {
+		toolName: "bash",
+		isError: true,
+		result: { content: "boom" },
+	};
 	await harness.emit("tool_execution_end", event);
 	await harness.emit("tool_execution_end", event);
 	await harness.emit("tool_execution_end", event);
 	assert.equal(harness.abortCount(), 1);
-	assert.ok(errors(harness).some((entry) => entry.message.includes("error repeated")));
+	assert.ok(
+		errors(harness).some((entry) => entry.message.includes("error repeated")),
+	);
 });
 
 test("a successful execution resets the error streak", async () => {
 	const harness = await boot();
-	const failure = { toolName: "bash", isError: true, result: { content: "boom" } };
+	const failure = {
+		toolName: "bash",
+		isError: true,
+		result: { content: "boom" },
+	};
 	await harness.emit("tool_execution_end", failure);
-	await harness.emit("tool_execution_end", { toolName: "bash", isError: false, result: {} });
+	await harness.emit("tool_execution_end", {
+		toolName: "bash",
+		isError: false,
+		result: {},
+	});
 	await harness.emit("tool_execution_end", failure);
 	await harness.emit("tool_execution_end", failure);
 	assert.equal(harness.abortCount(), 0);
@@ -212,7 +248,8 @@ test("observe mode reports loops without blocking", async () => {
 	assert.equal(harness.abortCount(), 0);
 	assert.ok(
 		harness.notifications.some(
-			(entry) => entry.level === "info" && entry.message.includes("observe mode"),
+			(entry) =>
+				entry.level === "info" && entry.message.includes("observe mode"),
 		),
 	);
 });
@@ -226,21 +263,25 @@ test("observe mode also reports repeated assistant responses", async () => {
 	assert.equal(harness.abortCount(), 0);
 	assert.ok(
 		harness.notifications.some(
-			(entry) => entry.level === "info" && entry.message.includes("assistant response"),
+			(entry) =>
+				entry.level === "info" && entry.message.includes("assistant response"),
 		),
 	);
 });
 
 test("the system prompt is injected unless the mode is off", async () => {
 	const on = await boot();
-	const injected = (await on.emit("before_agent_start", { systemPrompt: "BASE" })) as
-		| { systemPrompt?: string }
-		| undefined;
+	const injected = (await on.emit("before_agent_start", {
+		systemPrompt: "BASE",
+	})) as { systemPrompt?: string } | undefined;
 	assert.ok(injected?.systemPrompt?.startsWith("BASE"));
 	assert.ok(injected?.systemPrompt?.includes("[LoopGuard]"));
 
 	const off = await boot({ [ENV_KEYS.mode]: "off" });
-	assert.equal(await off.emit("before_agent_start", { systemPrompt: "BASE" }), undefined);
+	assert.equal(
+		await off.emit("before_agent_start", { systemPrompt: "BASE" }),
+		undefined,
+	);
 });
 
 test("the command switches modes and reset restores counters", async () => {
@@ -252,7 +293,11 @@ test("the command switches modes and reset restores counters", async () => {
 	assert.equal(harness.abortCount(), 1);
 
 	await harness.invoke("loop-guard", "observe");
-	assert.ok(harness.notifications.some((entry) => entry.message.includes("mode: observe")));
+	assert.ok(
+		harness.notifications.some((entry) =>
+			entry.message.includes("mode: observe"),
+		),
+	);
 
 	await harness.invoke("loop-guard", "on");
 	await harness.invoke("loop-guard", "reset");
@@ -262,13 +307,21 @@ test("the command switches modes and reset restores counters", async () => {
 		isError: true,
 		result: { content: "boom" },
 	});
-	assert.equal(harness.abortCount(), 1, "reset clears the tripped flag and counters");
+	assert.equal(
+		harness.abortCount(),
+		1,
+		"reset clears the tripped flag and counters",
+	);
 });
 
 test("the command reports an unknown option", async () => {
 	const harness = await boot();
 	await harness.invoke("loop-guard", "nope");
-	assert.ok(harness.notifications.some((entry) => entry.message.includes("unknown option")));
+	assert.ok(
+		harness.notifications.some((entry) =>
+			entry.message.includes("unknown option"),
+		),
+	);
 });
 
 test("a new agent run resets state and the status line is cleared on settle", async () => {
@@ -291,10 +344,74 @@ test("the command exposes argument completions", async () => {
 	const harness = await boot();
 	const command = harness.commands.get("loop-guard");
 	assert.ok(command);
-	const completions = command?.getArgumentCompletions?.("o") as { value: string }[] | null;
+	const completions = command?.getArgumentCompletions?.("o") as
+		| { value: string }[]
+		| null;
 	assert.deepEqual(
 		completions?.map((entry) => entry.value),
 		["on", "off", "observe"],
 	);
 	assert.equal(command?.getArgumentCompletions?.("zzz"), null);
+});
+
+test("the turn warning re-fires after the re-warn interval", async () => {
+	const harness = await boot({ [ENV_KEYS.maxTurns]: "3" });
+	for (let turnIndex = 0; turnIndex <= 8; turnIndex += 1) {
+		await harness.emit("turn_start", { turnIndex });
+	}
+	const turnWarnings = harness.notifications.filter((entry) =>
+		entry.message.includes("exceeds the soft limit"),
+	);
+	assert.equal(turnWarnings.length, 2);
+	assert.equal(harness.abortCount(), 0);
+});
+
+test("a failing ctx.abort does not break the hard stop", async () => {
+	const harness = await boot();
+	harness.setAbortThrows(true);
+	const input = { path: "same.ts" };
+	await harness.emit("tool_call", { toolName: "read", input });
+	await harness.emit("tool_call", { toolName: "read", input });
+	const third = await harness.emit("tool_call", { toolName: "read", input });
+	assert.deepEqual(third, {
+		block: true,
+		reason: "identical read call repeated 3 times",
+		terminate: true,
+	});
+	assert.equal(harness.abortCount(), 1);
+});
+
+test("session shutdown clears the run state", async () => {
+	const harness = await boot();
+	await harness.emit("session_shutdown");
+	const result = await harness.emit("tool_call", {
+		toolName: "read",
+		input: { path: "a.ts" },
+	});
+	assert.equal(result, undefined);
+});
+
+test("the status command reports an idle guard when no run is active", async () => {
+	const harness = await boot();
+	await harness.emit("agent_settled");
+	await harness.invoke("loop-guard", "status");
+	assert.ok(
+		harness.notifications.some(
+			(entry) => entry.message === "LoopGuard on | idle",
+		),
+	);
+});
+
+test("the status command reports the active run", async () => {
+	const harness = await boot();
+	await harness.emit("tool_call", {
+		toolName: "read",
+		input: { path: "a.ts" },
+	});
+	await harness.invoke("loop-guard", "");
+	assert.ok(
+		harness.notifications.some((entry) =>
+			entry.message.startsWith("LoopGuard on | turns 0/12 | tool 1/3"),
+		),
+	);
 });
