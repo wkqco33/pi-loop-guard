@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-09-12
+
+### Added
+
+- Interleaved tool-frequency loop detection (`tool-frequency`) within a sliding window.
+- Tool exclusion whitelist (`ignoreTools`) to bypass detection for specified tools.
+- Per-tool threshold overrides (`toolThresholdOverrides`) for custom repetition limits.
+- Dynamic token masking in `normalizeErrorKey` (UUIDs, ISO timestamps, hex addresses).
+- `/loop-guard inspect` command to display recent tool call history in the active window.
+
 ## [0.1.0] - 2026-09-11
 
 ### Added
@@ -39,4 +49,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Formatting is enforced by oxfmt (`.oxfmtrc.json`, `.editorconfig`) and checked
   in CI.
 
+[0.2.0]: https://github.com/wkqco33/pi-loop-guard/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/wkqco33/pi-loop-guard/releases/tag/v0.1.0

@@ -24,6 +24,8 @@ const NUMERIC_KEYS = [
 	"repeatAssistantThreshold",
 	"cycleRepeats",
 	"maxCycleLength",
+	"repeatFrequencyThreshold",
+	"frequencyWindowSize",
 ] as const;
 
 type NumericKey = (typeof NUMERIC_KEYS)[number];
@@ -68,6 +70,29 @@ export function parseConfigFile(raw: string): Partial<LoopGuardConfig> {
 		const value = positiveInt(source[key]);
 		if (value !== undefined) result[key] = value;
 	}
+
+	if (Array.isArray(source.ignoreTools)) {
+		result.ignoreTools = source.ignoreTools.filter(
+			(tool): tool is string =>
+				typeof tool === "string" && tool.trim().length > 0,
+		);
+	}
+
+	if (
+		source.toolThresholdOverrides &&
+		typeof source.toolThresholdOverrides === "object" &&
+		!Array.isArray(source.toolThresholdOverrides)
+	) {
+		const overrides: Record<string, number> = {};
+		for (const [tool, threshold] of Object.entries(
+			source.toolThresholdOverrides as Record<string, unknown>,
+		)) {
+			const value = positiveInt(threshold);
+			if (value !== undefined) overrides[tool] = value;
+		}
+		result.toolThresholdOverrides = overrides;
+	}
+
 	return result;
 }
 
@@ -127,8 +152,49 @@ export function resolveConfig(
 		if (value !== undefined) config[key] = value;
 	}
 
+	const envIgnore = env[ENV_KEYS.ignoreTools];
+	if (typeof envIgnore === "string") {
+		config.ignoreTools = envIgnore
+			.split(",")
+			.map((entry) => entry.trim())
+			.filter((entry) => entry.length > 0);
+	}
+
+	const envOverrides = env[ENV_KEYS.toolThresholdOverrides];
+	if (typeof envOverrides === "string") {
+		const parsedOverrides: Record<string, number> = {};
+		if (envOverrides.trim().startsWith("{")) {
+			try {
+				const parsed = JSON.parse(envOverrides);
+				if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+					for (const [tool, threshold] of Object.entries(
+						parsed as Record<string, unknown>,
+					)) {
+						const value = positiveInt(threshold);
+						if (value !== undefined) parsedOverrides[tool] = value;
+					}
+				}
+			} catch {
+				// Malformed JSON is ignored
+			}
+		} else {
+			for (const pair of envOverrides.split(",")) {
+				const [tool, threshold] = pair.split("=").map((part) => part.trim());
+				if (tool && threshold) {
+					const value = positiveInt(threshold);
+					if (value !== undefined) parsedOverrides[tool] = value;
+				}
+			}
+		}
+		config.toolThresholdOverrides = {
+			...config.toolThresholdOverrides,
+			...parsedOverrides,
+		};
+	}
+
 	// Clamp nonsense so a cycle always needs at least two entries and two repeats.
 	if (config.cycleRepeats < 2) config.cycleRepeats = 2;
 	if (config.maxCycleLength < 2) config.maxCycleLength = 2;
+	if (config.frequencyWindowSize < 2) config.frequencyWindowSize = 2;
 	return config;
 }

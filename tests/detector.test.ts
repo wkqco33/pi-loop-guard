@@ -143,6 +143,7 @@ test("reset clears every counter and the tool history", () => {
 		consecutiveErrors: 0,
 		consecutiveAssistantMessages: 0,
 		toolHistoryLength: 0,
+		recentTools: [],
 	});
 	assert.equal(detector.recordToolCall(call), undefined);
 });
@@ -157,4 +158,80 @@ test("tool history stays bounded", () => {
 		OPTIONS.maxCycleLength * OPTIONS.cycleRepeats,
 	);
 	assert.ok(detector.snapshot().toolHistoryLength <= maxWindow);
+});
+
+test("ignoreTools bypasses detection without tripping", () => {
+	const detector = makeDetector({ ignoreTools: ["sleep"] });
+	const call = record("sleep", { ms: 1000 });
+	for (let i = 0; i < 10; i += 1) {
+		assert.equal(detector.recordToolCall(call), undefined);
+	}
+	assert.equal(detector.snapshot().consecutiveToolCalls, 0);
+	assert.equal(detector.snapshot().toolHistoryLength, 0);
+});
+
+test("toolThresholdOverrides customizes the threshold for specific tools", () => {
+	const detector = makeDetector({
+		repeatToolThreshold: 3,
+		toolThresholdOverrides: { bash: 2, read: 4 },
+	});
+	const bashCall = record("bash", { command: "ls" });
+	assert.equal(detector.recordToolCall(bashCall), undefined);
+	const bashDetection = detector.recordToolCall(bashCall);
+	assert.equal(bashDetection?.kind, "tool-repeat");
+	assert.equal(bashDetection?.count, 2);
+
+	const readCall = record("read", { path: "a.ts" });
+	assert.equal(detector.recordToolCall(readCall), undefined);
+	assert.equal(detector.recordToolCall(readCall), undefined);
+	assert.equal(detector.recordToolCall(readCall), undefined);
+	const readDetection = detector.recordToolCall(readCall);
+	assert.equal(readDetection?.kind, "tool-repeat");
+	assert.equal(readDetection?.count, 4);
+});
+
+test("interleaved tool calls trip tool-frequency detection in a sliding window", () => {
+	const detector = makeDetector({
+		repeatToolThreshold: 3,
+		repeatFrequencyThreshold: 4,
+		frequencyWindowSize: 10,
+	});
+	const target = record("read", { path: "a.ts" });
+	const results = [
+		detector.recordToolCall(target), // 1
+		detector.recordToolCall(record("bash", { c: "1" })),
+		detector.recordToolCall(target), // 2
+		detector.recordToolCall(record("bash", { c: "2" })),
+		detector.recordToolCall(target), // 3
+		detector.recordToolCall(record("bash", { c: "3" })),
+		detector.recordToolCall(target), // 4 -> should trip tool-frequency
+	];
+	assert.deepEqual(
+		results.slice(0, 6).map((r) => r?.kind),
+		[undefined, undefined, undefined, undefined, undefined, undefined],
+	);
+	const last = results.at(-1);
+	assert.equal(last?.kind, "tool-frequency");
+	assert.equal(last?.count, 4);
+	assert.equal(last?.toolName, "read");
+	assert.equal(last?.windowSize, 7);
+});
+
+test("tool-frequency detection is bypassed when repeatFrequencyThreshold is 0", () => {
+	const detector = makeDetector({
+		repeatToolThreshold: 3,
+		repeatFrequencyThreshold: 0,
+		frequencyWindowSize: 10,
+	});
+	const target = record("read", { path: "a.ts" });
+	const results = [
+		detector.recordToolCall(target),
+		detector.recordToolCall(record("bash", { c: "1" })),
+		detector.recordToolCall(target),
+		detector.recordToolCall(record("bash", { c: "2" })),
+		detector.recordToolCall(target),
+		detector.recordToolCall(record("bash", { c: "3" })),
+		detector.recordToolCall(target),
+	];
+	assert.ok(results.every((r) => r === undefined));
 });

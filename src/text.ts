@@ -61,14 +61,25 @@ export function normalizeText(value: string): string {
 	return value.replace(/\s+/g, " ").trim().slice(0, 4000);
 }
 
+const UUID_REGEX =
+	/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const ISO_DATE_REGEX =
+	/\d{4}-\d{2}-\d{2}[t\s]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:z|[+-]\d{2}:?\d{2})?/gi;
+const HEX_ADDR_REGEX = /0x[0-9a-f]+/gi;
+const DIGITS_REGEX = /\d+/g;
+
 /**
- * Error key that groups near-identical failures: digits collapse, so
- * `error at line 12` and `error at line 47` share a key.
+ * Error key that groups near-identical failures: dynamic tokens like UUIDs,
+ * timestamps, hex addresses, and digits collapse so transient differences
+ * share a key.
  */
 export function normalizeErrorKey(toolName: string, text: string): string {
 	const normalized = normalizeText(text)
-		.replace(/\d+/g, "#")
 		.toLowerCase()
+		.replace(UUID_REGEX, "#uuid#")
+		.replace(ISO_DATE_REGEX, "#time#")
+		.replace(HEX_ADDR_REGEX, "#hex#")
+		.replace(DIGITS_REGEX, "#")
 		.slice(0, 300);
 	return `${toolName}:${normalized}`;
 }

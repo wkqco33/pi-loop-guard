@@ -351,7 +351,48 @@ test("the command exposes argument completions", async () => {
 		completions?.map((entry) => entry.value),
 		["on", "off", "observe"],
 	);
+	const inspectCompletions = command?.getArgumentCompletions?.("i") as
+		| { value: string }[]
+		| null;
+	assert.deepEqual(
+		inspectCompletions?.map((entry) => entry.value),
+		["inspect"],
+	);
 	assert.equal(command?.getArgumentCompletions?.("zzz"), null);
+});
+
+test("the inspect command reports history or empty state", async () => {
+	const harness = await boot();
+	await harness.invoke("loop-guard", "inspect");
+	assert.ok(
+		harness.notifications.some((entry) =>
+			entry.message.includes("no tool calls recorded yet"),
+		),
+	);
+
+	await harness.emit("tool_call", {
+		toolName: "read",
+		input: { path: "a.ts" },
+	});
+	await harness.emit("tool_call", {
+		toolName: "bash",
+		input: { command: "ls" },
+	});
+
+	await harness.invoke("loop-guard", "inspect");
+	assert.ok(
+		harness.notifications.some((entry) =>
+			entry.message.includes("recent tool calls (2): read -> bash"),
+		),
+	);
+
+	await harness.emit("agent_settled");
+	await harness.invoke("loop-guard", "inspect");
+	assert.ok(
+		harness.notifications.some((entry) =>
+			entry.message.includes("LoopGuard on | idle"),
+		),
+	);
 });
 
 test("the turn warning re-fires after the re-warn interval", async () => {
@@ -414,4 +455,49 @@ test("the status command reports the active run", async () => {
 			entry.message.startsWith("LoopGuard on | turns 0/12 | tool 1/3"),
 		),
 	);
+});
+
+test("ignoreTools bypasses tool call blocking in integration", async () => {
+	const harness = await boot({ [ENV_KEYS.ignoreTools]: "sleep" });
+	const input = { ms: 1000 };
+	for (let i = 0; i < 5; i += 1) {
+		const result = await harness.emit("tool_call", {
+			toolName: "sleep",
+			input,
+		});
+		assert.equal(result, undefined);
+	}
+	assert.equal(harness.abortCount(), 0);
+});
+
+test("toolThresholdOverrides customizes tool threshold in integration", async () => {
+	const harness = await boot({
+		[ENV_KEYS.toolThresholdOverrides]: "bash=2",
+	});
+	const input = { command: "ls" };
+	await harness.emit("tool_call", { toolName: "bash", input });
+	const second = (await harness.emit("tool_call", {
+		toolName: "bash",
+		input,
+	})) as { block?: boolean } | undefined;
+	assert.equal(second?.block, true);
+	assert.equal(harness.abortCount(), 1);
+});
+
+test("interleaved tool calls are blocked by tool-frequency in integration", async () => {
+	const harness = await boot({
+		[ENV_KEYS.repeatFrequencyThreshold]: "3",
+		[ENV_KEYS.frequencyWindowSize]: "6",
+	});
+	const target = { toolName: "read", input: { path: "a.ts" } };
+	await harness.emit("tool_call", target);
+	await harness.emit("tool_call", { toolName: "bash", input: { c: "1" } });
+	await harness.emit("tool_call", target);
+	await harness.emit("tool_call", { toolName: "bash", input: { c: "2" } });
+	const fifth = (await harness.emit("tool_call", target)) as
+		| { block?: boolean; reason?: string }
+		| undefined;
+	assert.equal(fifth?.block, true);
+	assert.ok(fifth?.reason?.includes("within 5 turns"));
+	assert.equal(harness.abortCount(), 1);
 });

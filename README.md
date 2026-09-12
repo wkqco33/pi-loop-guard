@@ -33,6 +33,7 @@ Reload a running pi session with `/reload`, or restart pi.
 | --------------------------- | ------------------------------ | -------------------------------- | ----------------- |
 | Repeated tool call          | `A A A`                        | 3 in a row                       | **block + abort** |
 | Repeating tool cycle        | `A B A B A B`, `A B C A B C …` | 3 full cycles (cycle length ≤ 3) | **block + abort** |
+| Window tool frequency       | `A … A … A … A` (interleaved)  | 4 in 10-call window              | **block + abort** |
 | Repeated tool error         | same error 3× in a row         | 3 in a row                       | **abort**         |
 | Repeated assistant response | identical text 3× in a row     | 3 in a row                       | **abort**         |
 | Turn count                  | > 12 turns in a run            | 12                               | warn only         |
@@ -41,8 +42,8 @@ Reload a running pi session with `/reload`, or restart pi.
 Tool calls are compared by tool name **and** a deterministic serialization of the
 arguments, so `read(a.ts)` and `read(b.ts)` are different calls.
 
-Error keys are normalized (digits collapsed), so `error at line 12` and
-`error at line 47` are treated as the same failure.
+Error keys are normalized (digits collapsed, UUIDs, timestamps, and hex pointers
+masked), so dynamic tokens share a key.
 
 Turn count and elapsed time are deliberately **soft**: a long run that keeps
 making progress is allowed to finish. Only genuine repeat patterns hard-stop.
@@ -63,6 +64,7 @@ signal on your workloads.
 ```text
 /loop-guard           show current status
 /loop-guard status    same as above
+/loop-guard inspect   show recent tool call history
 /loop-guard on        enable blocking
 /loop-guard off       disable
 /loop-guard observe   report only, never block
@@ -86,7 +88,11 @@ Project settings override global settings.
  "repeatErrorThreshold": 3,
  "repeatAssistantThreshold": 3,
  "cycleRepeats": 3,
- "maxCycleLength": 3
+ "maxCycleLength": 3,
+ "repeatFrequencyThreshold": 4,
+ "frequencyWindowSize": 10,
+ "ignoreTools": ["sleep"],
+ "toolThresholdOverrides": { "bash": 2 }
 }
 ```
 
@@ -106,6 +112,10 @@ export PI_LOOP_GUARD_REPEAT_ERROR=3
 export PI_LOOP_GUARD_REPEAT_ASSISTANT=3
 export PI_LOOP_GUARD_CYCLE_REPEATS=3
 export PI_LOOP_GUARD_MAX_CYCLE_LENGTH=3
+export PI_LOOP_GUARD_REPEAT_FREQUENCY=4
+export PI_LOOP_GUARD_FREQUENCY_WINDOW=10
+export PI_LOOP_GUARD_IGNORE_TOOLS=sleep,wait
+export PI_LOOP_GUARD_TOOL_OVERRIDES="bash=2,read=5"
 ```
 
 A stricter setup:

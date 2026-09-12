@@ -24,6 +24,14 @@ export interface LoopGuardConfig {
 	cycleRepeats: number;
 	/** Longest cycle length to look for (2 = ABAB, 3 = ABCABC). */
 	maxCycleLength: number;
+	/** Tools that bypass repeat and cycle detection. */
+	ignoreTools: readonly string[];
+	/** Custom repeat thresholds per tool name. */
+	toolThresholdOverrides: Record<string, number>;
+	/** Repetitions of an identical tool call in the frequency window. 0 disables. */
+	repeatFrequencyThreshold: number;
+	/** Sliding window size for tool frequency detection. */
+	frequencyWindowSize: number;
 }
 
 export const DEFAULT_CONFIG: LoopGuardConfig = {
@@ -36,6 +44,10 @@ export const DEFAULT_CONFIG: LoopGuardConfig = {
 	repeatAssistantThreshold: 3,
 	cycleRepeats: 3,
 	maxCycleLength: 3,
+	ignoreTools: [],
+	toolThresholdOverrides: {},
+	repeatFrequencyThreshold: 4,
+	frequencyWindowSize: 10,
 };
 
 export const ENV_KEYS = {
@@ -48,4 +60,8 @@ export const ENV_KEYS = {
 	repeatAssistantThreshold: "PI_LOOP_GUARD_REPEAT_ASSISTANT",
 	cycleRepeats: "PI_LOOP_GUARD_CYCLE_REPEATS",
 	maxCycleLength: "PI_LOOP_GUARD_MAX_CYCLE_LENGTH",
+	ignoreTools: "PI_LOOP_GUARD_IGNORE_TOOLS",
+	toolThresholdOverrides: "PI_LOOP_GUARD_TOOL_OVERRIDES",
+	repeatFrequencyThreshold: "PI_LOOP_GUARD_REPEAT_FREQUENCY",
+	frequencyWindowSize: "PI_LOOP_GUARD_FREQUENCY_WINDOW",
 } as const;

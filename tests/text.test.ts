@@ -79,6 +79,20 @@ test("normalizeErrorKey collapses digits and lowercases", () => {
 	assert.ok(normalizeErrorKey("bash", "y".repeat(1_000)).length <= 306);
 });
 
+test("normalizeErrorKey masks UUIDs, timestamps, and hex addresses", () => {
+	const err1 =
+		"Task 123e4567-e89b-12d3-a456-426614174000 at 2026-09-12T11:00:00Z failed (ptr 0x7fff5fbff)";
+	const err2 =
+		"Task 987fcdeb-51a2-43f7-9876-ba0987654321 at 2026-09-12T12:30:45Z failed (ptr 0x1234abcd)";
+	assert.equal(
+		normalizeErrorKey("bash", err1),
+		normalizeErrorKey("bash", err2),
+	);
+	assert.ok(normalizeErrorKey("bash", err1).includes("#uuid#"));
+	assert.ok(normalizeErrorKey("bash", err1).includes("#time#"));
+	assert.ok(normalizeErrorKey("bash", err1).includes("#hex#"));
+});
+
 test("errorText prefers content, then details", () => {
 	assert.equal(errorText({ content: "boom" }), "boom");
 	assert.equal(errorText({ details: "det" }), "det");

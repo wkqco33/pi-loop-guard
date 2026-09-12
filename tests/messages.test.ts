@@ -5,7 +5,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { describeDetection, messages } from "../src/messages.ts";
-import type { Locale } from "../src/types.ts";
+import {
+	DEFAULT_CONFIG,
+	type Locale,
+	type LoopGuardConfig,
+} from "../src/types.ts";
 
 test("each locale has a distinct system prompt", () => {
 	assert.ok(messages("en").systemPrompt.includes("Do not repeat"));
@@ -46,6 +50,15 @@ test("describeDetection renders every detection kind", () => {
 		"identical bash error repeated 3 times: bash:boom",
 	);
 	assert.equal(
+		describeDetection(dictionary, {
+			kind: "tool-frequency",
+			count: 4,
+			toolName: "read",
+			windowSize: 10,
+		}),
+		"identical read call repeated 4 times within 10 turns",
+	);
+	assert.equal(
 		describeDetection(dictionary, { kind: "assistant-repeat", count: 3 }),
 		"identical assistant response repeated 3 times",
 	);
@@ -59,6 +72,14 @@ test("describeDetection uses the Korean dictionary when selected", () => {
 			count: 2,
 			toolName: "read",
 		}).includes("동일한 read 호출 2회 반복"),
+	);
+	assert.ok(
+		describeDetection(dictionary, {
+			kind: "tool-frequency",
+			count: 4,
+			toolName: "read",
+			windowSize: 10,
+		}).includes("최근 10회 중 동일한 read 호출 4회 발생"),
 	);
 	assert.ok(
 		describeDetection(dictionary, {
@@ -88,9 +109,10 @@ test("describeDetection tolerates missing optional fields", () => {
 });
 
 test("status lines reflect the active config", () => {
-	const config = {
-		mode: "observe" as const,
-		locale: "en" as const,
+	const config: LoopGuardConfig = {
+		...DEFAULT_CONFIG,
+		mode: "observe",
+		locale: "en",
 		maxTurns: 7,
 		turnTimeoutMs: 1_000,
 		repeatToolThreshold: 2,
@@ -109,4 +131,16 @@ test("status lines reflect the active config", () => {
 	);
 	assert.equal(messages("ko").statusIdle("off"), "LoopGuard off | idle");
 	assert.ok(messages("ko").unknownCommand("x").includes("알 수 없는 옵션"));
+	assert.ok(messages("en").inspectEmpty.includes("no tool calls"));
+	assert.ok(
+		messages("ko").inspectEmpty.includes("기록된 도구 호출이 아직 없습니다"),
+	);
+	assert.equal(
+		messages("en").inspectHistory(["read", "bash"]),
+		"recent tool calls (2): read -> bash",
+	);
+	assert.equal(
+		messages("ko").inspectHistory(["read", "bash"]),
+		"최근 도구 호출 (2건): read -> bash",
+	);
 });

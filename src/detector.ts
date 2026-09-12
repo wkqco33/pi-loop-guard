@@ -8,6 +8,7 @@
 export type DetectionKind =
 	| "tool-repeat"
 	| "tool-cycle"
+	| "tool-frequency"
 	| "error-repeat"
 	| "assistant-repeat";
 
@@ -23,6 +24,8 @@ export interface Detection {
 	pattern?: string;
 	/** Normalized key for `error-repeat`. */
 	errorKey?: string;
+	/** Effective window size for `tool-frequency`. */
+	windowSize?: number;
 }
 
 export interface ToolCallRecord {
@@ -36,6 +39,10 @@ export interface DetectorOptions {
 	repeatAssistantThreshold: number;
 	cycleRepeats: number;
 	maxCycleLength: number;
+	ignoreTools?: readonly string[];
+	toolThresholdOverrides?: Record<string, number>;
+	repeatFrequencyThreshold?: number;
+	frequencyWindowSize?: number;
 }
 
 export interface DetectorSnapshot {
@@ -43,6 +50,7 @@ export interface DetectorSnapshot {
 	consecutiveErrors: number;
 	consecutiveAssistantMessages: number;
 	toolHistoryLength: number;
+	recentTools: readonly string[];
 }
 
 export class LoopDetector {
@@ -61,6 +69,10 @@ export class LoopDetector {
 
 	/** Record a tool call and return a detection when a loop is recognised. */
 	recordToolCall(record: ToolCallRecord): Detection | undefined {
+		if (this.options.ignoreTools?.includes(record.toolName)) {
+			return undefined;
+		}
+
 		this.pushHistory(record);
 
 		if (record.signature === this.lastToolSignature) {
@@ -70,14 +82,20 @@ export class LoopDetector {
 			this.consecutiveToolCalls = 1;
 		}
 
-		if (this.consecutiveToolCalls >= this.options.repeatToolThreshold) {
+		const threshold =
+			this.options.toolThresholdOverrides?.[record.toolName] ??
+			this.options.repeatToolThreshold;
+
+		if (this.consecutiveToolCalls >= threshold) {
 			return {
 				kind: "tool-repeat",
 				count: this.consecutiveToolCalls,
 				toolName: record.toolName,
 			};
 		}
-		return this.detectCycle();
+		const cycle = this.detectCycle();
+		if (cycle) return cycle;
+		return this.detectFrequency(record);
 	}
 
 	/** Record a failed tool execution. */
@@ -140,14 +158,20 @@ export class LoopDetector {
 			consecutiveErrors: this.consecutiveErrors,
 			consecutiveAssistantMessages: this.consecutiveAssistantMessages,
 			toolHistoryLength: this.toolHistory.length,
+			recentTools: this.toolHistory.map((entry) => entry.toolName),
 		};
 	}
 
 	private pushHistory(record: ToolCallRecord): void {
 		this.toolHistory.push(record);
-		const maxWindow = Math.max(
+		const maxThreshold = Math.max(
 			this.options.repeatToolThreshold,
+			...Object.values(this.options.toolThresholdOverrides ?? {}),
+		);
+		const maxWindow = Math.max(
+			maxThreshold,
 			this.options.maxCycleLength * this.options.cycleRepeats,
+			this.options.frequencyWindowSize ?? 0,
 		);
 		if (this.toolHistory.length > maxWindow) {
 			this.toolHistory.splice(0, this.toolHistory.length - maxWindow);
@@ -183,6 +207,32 @@ export class LoopDetector {
 					pattern: pattern.map((entry) => entry.toolName).join(" -> "),
 				};
 			}
+		}
+		return undefined;
+	}
+
+	/**
+	 * Match tool repetitions within the configured sliding window.
+	 */
+	private detectFrequency(record: ToolCallRecord): Detection | undefined {
+		const freqThreshold = this.options.repeatFrequencyThreshold ?? 0;
+		const winSize = this.options.frequencyWindowSize ?? 0;
+		if (freqThreshold <= 0 || winSize <= 0) return undefined;
+
+		const window = this.toolHistory.slice(-winSize);
+		let matchCount = 0;
+		for (const entry of window) {
+			if (entry.signature === record.signature) {
+				matchCount += 1;
+			}
+		}
+		if (matchCount >= freqThreshold) {
+			return {
+				kind: "tool-frequency",
+				count: matchCount,
+				toolName: record.toolName,
+				windowSize: window.length,
+			};
 		}
 		return undefined;
 	}

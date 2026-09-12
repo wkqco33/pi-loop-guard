@@ -1,6 +1,6 @@
 {
 	"name": "@wkqco33/pi-loop-guard",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "Pi extension that detects and stops agent loops: repeated tool calls, alternating call cycles, repeated errors, and repeated responses.",
 	"keywords": [
 		"agent-guard",

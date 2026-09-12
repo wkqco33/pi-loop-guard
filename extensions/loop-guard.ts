@@ -162,6 +162,7 @@ export default function loopGuard(pi: ExtensionAPI): void {
 
 	pi.on("tool_call", async (event, ctx) => {
 		if (!state || state.tripped || config.mode === "off") return;
+		if (config.ignoreTools.includes(event.toolName)) return;
 		// The signature embeds the full arguments, so digest it: history keeps nine.
 		const signature = digestSignature(
 			toolSignature(event.toolName, event.input),
@@ -184,6 +185,7 @@ export default function loopGuard(pi: ExtensionAPI): void {
 
 	pi.on("tool_execution_end", async (event, ctx) => {
 		if (!state || state.tripped || config.mode === "off") return;
+		if (config.ignoreTools.includes(event.toolName)) return;
 		if (!event.isError) {
 			detector.recordToolSuccess();
 			return;
@@ -222,7 +224,7 @@ export default function loopGuard(pi: ExtensionAPI): void {
 	pi.registerCommand("loop-guard", {
 		description: "LoopGuard status, or on/off/observe/reset",
 		getArgumentCompletions: (prefix: string) => {
-			const options = [...MODE_OPTIONS, "reset", "status"];
+			const options = [...MODE_OPTIONS, "reset", "status", "inspect"];
 			const filtered = options
 				.filter((option) => option.startsWith(prefix))
 				.map((option) => ({ value: option, label: option }));
@@ -265,6 +267,24 @@ export default function loopGuard(pi: ExtensionAPI): void {
 						`${Date.now() - state.startedAt}ms | errors ${snapshot.consecutiveErrors}`,
 					"info",
 				);
+				return;
+			}
+
+			if (command === "inspect") {
+				if (!ctx.hasUI) return;
+				if (!state) {
+					ctx.ui.notify(dictionary().statusIdle(config.mode), "info");
+					return;
+				}
+				const snapshot = detector.snapshot();
+				if (snapshot.recentTools.length === 0) {
+					ctx.ui.notify(dictionary().inspectEmpty, "info");
+				} else {
+					ctx.ui.notify(
+						dictionary().inspectHistory(snapshot.recentTools),
+						"info",
+					);
+				}
 				return;
 			}
 

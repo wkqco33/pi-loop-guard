@@ -120,9 +120,43 @@ test("malformed config files are ignored", () => {
 
 test("cycle settings are clamped to sane values", () => {
 	const config = resolveConfig({
-		env: { [ENV_KEYS.cycleRepeats]: "1", [ENV_KEYS.maxCycleLength]: "1" },
+		env: {
+			[ENV_KEYS.cycleRepeats]: "1",
+			[ENV_KEYS.maxCycleLength]: "1",
+			[ENV_KEYS.frequencyWindowSize]: "1",
+		},
 		configFiles: [],
 	});
 	assert.equal(config.cycleRepeats, 2);
 	assert.equal(config.maxCycleLength, 2);
+	assert.equal(config.frequencyWindowSize, 2);
+});
+
+test("ignoreTools and toolThresholdOverrides can be parsed from file and env", () => {
+	const fromFile = parseConfigFile(
+		JSON.stringify({
+			ignoreTools: ["sleep", "wait", 123],
+			toolThresholdOverrides: { bash: 2, read: "5", bogus: -1 },
+		}),
+	);
+	assert.deepEqual(fromFile.ignoreTools, ["sleep", "wait"]);
+	assert.deepEqual(fromFile.toolThresholdOverrides, { bash: 2, read: 5 });
+
+	const fromEnv = resolveConfig({
+		env: {
+			[ENV_KEYS.ignoreTools]: " sleep, wait , ",
+			[ENV_KEYS.toolThresholdOverrides]: "bash=2, read=4",
+		},
+		configFiles: [],
+	});
+	assert.deepEqual(fromEnv.ignoreTools, ["sleep", "wait"]);
+	assert.deepEqual(fromEnv.toolThresholdOverrides, { bash: 2, read: 4 });
+
+	const fromEnvJson = resolveConfig({
+		env: {
+			[ENV_KEYS.toolThresholdOverrides]: '{"bash": 1, "invalid": -2}',
+		},
+		configFiles: [],
+	});
+	assert.deepEqual(fromEnvJson.toolThresholdOverrides, { bash: 1 });
 });

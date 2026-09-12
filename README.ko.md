@@ -32,6 +32,7 @@ pi -e npm:@wkqco33/pi-loop-guard
 | ------------------- | ------------------------------ | ------------------------ | --------------- |
 | 동일 도구 반복      | `A A A`                        | 연속 3회                 | **차단 + 중단** |
 | 도구 순환 반복      | `A B A B A B`, `A B C A B C …` | 3회 순환 (순환 길이 ≤ 3) | **차단 + 중단** |
+| 윈도우 도구 빈도    | `A … A … A … A` (간헐적 반복)  | 10회 윈도우 내 4회       | **차단 + 중단** |
 | 동일 오류 반복      | 같은 오류 연속 3회             | 연속 3회                 | **중단**        |
 | 동일 assistant 응답 | 같은 텍스트 연속 3회           | 연속 3회                 | **중단**        |
 | turn 수             | 한 실행에서 12 초과            | 12                       | 경고만          |
@@ -40,8 +41,8 @@ pi -e npm:@wkqco33/pi-loop-guard
 도구 호출은 도구 이름과 인자의 결정적 직렬화를 함께 비교하므로 `read(a.ts)`와
 `read(b.ts)`는 서로 다른 호출입니다.
 
-오류 키는 숫자를 정규화하므로 `error at line 12`와 `error at line 47`은 같은
-실패로 취급됩니다.
+오류 키는 숫자, UUID, 타임스탬프, 16진수 포인터를 정규화하므로 가변 토큰이
+포함되어도 동일한 실패로 인식됩니다.
 
 turn 수와 실행 시간은 의도적으로 **소프트** 신호입니다. 진전이 있는 긴 작업은
 끝까지 진행됩니다. 하드 중단은 실제 반복 패턴에서만 발생합니다.
@@ -62,6 +63,7 @@ turn 수와 실행 시간은 의도적으로 **소프트** 신호입니다. 진�
 ```text
 /loop-guard           현재 상태 확인
 /loop-guard status    위와 동일
+/loop-guard inspect   최근 도구 호출 히스토리 확인
 /loop-guard on        차단 활성화
 /loop-guard off       비활성화
 /loop-guard observe   알림만, 차단 안 함
@@ -85,7 +87,11 @@ turn 수와 실행 시간은 의도적으로 **소프트** 신호입니다. 진�
  "repeatErrorThreshold": 3,
  "repeatAssistantThreshold": 3,
  "cycleRepeats": 3,
- "maxCycleLength": 3
+ "maxCycleLength": 3,
+ "repeatFrequencyThreshold": 4,
+ "frequencyWindowSize": 10,
+ "ignoreTools": ["sleep"],
+ "toolThresholdOverrides": { "bash": 2 }
 }
 ```
 
@@ -105,6 +111,10 @@ export PI_LOOP_GUARD_REPEAT_ERROR=3
 export PI_LOOP_GUARD_REPEAT_ASSISTANT=3
 export PI_LOOP_GUARD_CYCLE_REPEATS=3
 export PI_LOOP_GUARD_MAX_CYCLE_LENGTH=3
+export PI_LOOP_GUARD_REPEAT_FREQUENCY=4
+export PI_LOOP_GUARD_FREQUENCY_WINDOW=10
+export PI_LOOP_GUARD_IGNORE_TOOLS=sleep,wait
+export PI_LOOP_GUARD_TOOL_OVERRIDES="bash=2,read=5"
 ```
 
 더 보수적인 설정:
