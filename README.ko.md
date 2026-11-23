@@ -96,6 +96,11 @@ turn 수와 실행 시간은 의도적으로 **소프트** 신호입니다. 진�
 ```
 
 `"enabled": false`는 `"mode": "off"`의 별칭으로 사용할 수 있습니다.
+숫자 설정은 정수만 받습니다. `turnTimeoutMs`와 `repeatFrequencyThreshold`는
+`0`으로 각 신호를 끌 수 있습니다. 최대값은 각각 2,147,483,647ms,
+JavaScript의 안전한 정수 한도입니다. `cycleRepeats`와 `maxCycleLength`는
+최대 64, `frequencyWindowSize`는 최대 4,096입니다. 범위를 벗어난 값은
+무시됩니다.
 
 ### 환경 변수
 

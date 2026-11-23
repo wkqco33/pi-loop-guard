@@ -163,6 +163,22 @@ test("elapsed-time warnings repeat without aborting", async () => {
 	assert.equal(errors(harness).length, 0);
 });
 
+test("elapsed warnings resume when the mode is re-enabled during a run", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const harness = await boot({ [ENV_KEYS.turnTimeoutMs]: "1000" });
+	await harness.invoke("loop-guard", "off");
+	t.mock.timers.tick(1_000);
+	assert.equal(warnings(harness).length, 0);
+
+	await harness.invoke("loop-guard", "observe");
+	t.mock.timers.tick(1_000);
+	assert.equal(warnings(harness).length, 1);
+
+	await harness.invoke("loop-guard", "on");
+	t.mock.timers.tick(1_000);
+	assert.equal(warnings(harness).length, 2);
+});
+
 test("repeated identical tool calls are blocked and terminate the run", async () => {
 	const harness = await boot();
 	const input = { path: "same.ts" };

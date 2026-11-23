@@ -4,6 +4,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.3.0] - 2026-11-23
+
+### Changed
+
+- 타이머 경고와 도구 빈도 검사 설정에 `0`을 지정하면 해당 검사를 끕니다.
+
+### Fixed
+
+- 소수 임계값과 범위를 벗어난 타이머·히스토리 설정을 무시합니다.
+- 실행 중 `off`에서 `on`이나 `observe`로 전환하면 경과 시간 경고를 다시 시작합니다.
+- 순환 감지는 현재 기록으로 구성 가능한 길이만 검사합니다.
+
 ## [0.2.0] - 2026-09-12
 
 ### Added
@@ -49,5 +63,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Formatting is enforced by oxfmt (`.oxfmtrc.json`, `.editorconfig`) and checked
   in CI.
 
+[0.3.0]: https://github.com/wkqco33/pi-loop-guard/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/wkqco33/pi-loop-guard/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/wkqco33/pi-loop-guard/releases/tag/v0.1.0

@@ -83,7 +83,13 @@ export default function loopGuard(pi: ExtensionAPI): void {
 
 	// Elapsed time is a soft signal: warn periodically, never abort.
 	const armTimer = (ctx: ExtensionContext): void => {
-		if (!state || state.tripped || config.turnTimeoutMs <= 0) return;
+		if (
+			!state ||
+			state.tripped ||
+			config.mode === "off" ||
+			config.turnTimeoutMs <= 0
+		)
+			return;
 		const interval = Math.max(config.turnTimeoutMs, MIN_TIMER_INTERVAL_MS);
 		state.timer = setTimeout(() => {
 			if (!state || state.tripped || config.mode === "off") return;
@@ -134,6 +140,7 @@ export default function loopGuard(pi: ExtensionAPI): void {
 	});
 
 	pi.on("agent_start", async (_event, ctx) => {
+		clearTimer();
 		detector.reset();
 		state = createState();
 		updateStatus(ctx);
@@ -163,7 +170,7 @@ export default function loopGuard(pi: ExtensionAPI): void {
 	pi.on("tool_call", async (event, ctx) => {
 		if (!state || state.tripped || config.mode === "off") return;
 		if (config.ignoreTools.includes(event.toolName)) return;
-		// The signature embeds the full arguments, so digest it: history keeps nine.
+		// Keep a fixed-size digest because the signature embeds the full arguments.
 		const signature = digestSignature(
 			toolSignature(event.toolName, event.input),
 		);
@@ -234,7 +241,10 @@ export default function loopGuard(pi: ExtensionAPI): void {
 			const command = args.trim().toLowerCase();
 
 			if ((MODE_OPTIONS as readonly string[]).includes(command)) {
+				const previous = config.mode;
 				config.mode = command as Mode;
+				if (config.mode === "off") clearTimer();
+				else if (previous === "off") armTimer(ctx);
 				notify(ctx, dictionary().modeChanged(config.mode), "info");
 				if (state) updateStatus(ctx);
 				return;

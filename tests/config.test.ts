@@ -68,6 +68,38 @@ test("invalid environment values fall back to defaults", () => {
 	assert.equal(config.repeatToolThreshold, DEFAULT_CONFIG.repeatToolThreshold);
 });
 
+test("integer bounds reject fractional thresholds and oversized history and timers", () => {
+	const config = resolveConfig({
+		env: {
+			[ENV_KEYS.repeatToolThreshold]: "0.9",
+			[ENV_KEYS.maxCycleLength]: "10000000",
+			[ENV_KEYS.cycleRepeats]: "10000000",
+			[ENV_KEYS.frequencyWindowSize]: "10000000",
+			[ENV_KEYS.turnTimeoutMs]: "2147483648",
+		},
+		configFiles: [],
+	});
+	assert.deepEqual(config, DEFAULT_CONFIG);
+
+	const fromFile = parseConfigFile(
+		'{"repeatAssistantThreshold": 2.5, "maxTurns": 9007199254740992, "toolThresholdOverrides": {"read": 0.5}}',
+	);
+	assert.deepEqual(fromFile, { toolThresholdOverrides: {} });
+});
+
+test("explicit zero disables the timer and frequency detection", () => {
+	const config = resolveConfig({
+		env: {
+			[ENV_KEYS.turnTimeoutMs]: "  ",
+			[ENV_KEYS.repeatFrequencyThreshold]: "0",
+		},
+		configFiles: [],
+	});
+	assert.equal(config.turnTimeoutMs, DEFAULT_CONFIG.turnTimeoutMs);
+	assert.equal(config.repeatFrequencyThreshold, 0);
+	assert.equal(parseConfigFile('{"turnTimeoutMs": 0}').turnTimeoutMs, 0);
+});
+
 test("config file values are applied and env wins over the file", () => {
 	const dir = tempConfigDir({
 		"loop-guard.json": {

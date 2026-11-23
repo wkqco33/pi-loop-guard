@@ -97,6 +97,11 @@ Project settings override global settings.
 ```
 
 `"enabled": false` is accepted as an alias for `"mode": "off"`.
+Numeric settings accept integers. Setting `turnTimeoutMs` or
+`repeatFrequencyThreshold` to `0` disables that signal. The timer accepts up to
+2,147,483,647 ms, `cycleRepeats` and `maxCycleLength` accept up to 64, and
+`frequencyWindowSize` accepts up to 4,096. Values outside these bounds are
+ignored.
 
 ### Environment variables
 

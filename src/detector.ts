@@ -55,6 +55,7 @@ export interface DetectorSnapshot {
 
 export class LoopDetector {
 	private readonly options: DetectorOptions;
+	private readonly historyLimit: number;
 	private toolHistory: ToolCallRecord[] = [];
 	private lastToolSignature: string | undefined;
 	private consecutiveToolCalls = 0;
@@ -65,6 +66,10 @@ export class LoopDetector {
 
 	constructor(options: DetectorOptions) {
 		this.options = options;
+		this.historyLimit = Math.max(
+			options.maxCycleLength * options.cycleRepeats,
+			options.frequencyWindowSize ?? 0,
+		);
 	}
 
 	/** Record a tool call and return a detection when a loop is recognised. */
@@ -164,17 +169,8 @@ export class LoopDetector {
 
 	private pushHistory(record: ToolCallRecord): void {
 		this.toolHistory.push(record);
-		const maxThreshold = Math.max(
-			this.options.repeatToolThreshold,
-			...Object.values(this.options.toolThresholdOverrides ?? {}),
-		);
-		const maxWindow = Math.max(
-			maxThreshold,
-			this.options.maxCycleLength * this.options.cycleRepeats,
-			this.options.frequencyWindowSize ?? 0,
-		);
-		if (this.toolHistory.length > maxWindow) {
-			this.toolHistory.splice(0, this.toolHistory.length - maxWindow);
+		if (this.toolHistory.length > this.historyLimit) {
+			this.toolHistory.shift();
 		}
 	}
 
@@ -185,20 +181,22 @@ export class LoopDetector {
 	private detectCycle(): Detection | undefined {
 		const history = this.toolHistory;
 		const { cycleRepeats, maxCycleLength } = this.options;
+		const longest = Math.min(
+			maxCycleLength,
+			Math.floor(history.length / cycleRepeats),
+		);
 
-		for (let length = 2; length <= maxCycleLength; length += 1) {
-			const span = length * cycleRepeats;
-			if (history.length < span) continue;
-			const tail = history.slice(history.length - span);
-			const pattern = tail.slice(0, length);
+		for (let length = 2; length <= longest; length += 1) {
+			const start = history.length - length * cycleRepeats;
 			let matches = true;
-			for (let index = 0; index < span; index += 1) {
-				if (tail[index]?.signature !== pattern[index % length]?.signature) {
+			for (let index = start + length; index < history.length; index += 1) {
+				if (history[index]?.signature !== history[index - length]?.signature) {
 					matches = false;
 					break;
 				}
 			}
 			if (matches) {
+				const pattern = history.slice(start, start + length);
 				return {
 					kind: "tool-cycle",
 					count: cycleRepeats,

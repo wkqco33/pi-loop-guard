@@ -12,7 +12,7 @@ export interface LoopGuardConfig {
 	locale: Locale;
 	/** Soft threshold: warn past this many turns in a run. */
 	maxTurns: number;
-	/** Soft threshold: warn every N ms while a run is in flight. */
+	/** Soft threshold: warn every N ms while a run is in flight. 0 disables. */
 	turnTimeoutMs: number;
 	/** Consecutive identical tool calls (A A A) before a hard stop. */
 	repeatToolThreshold: number;

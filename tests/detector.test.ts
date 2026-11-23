@@ -160,6 +160,14 @@ test("tool history stays bounded", () => {
 	assert.ok(detector.snapshot().toolHistoryLength <= maxWindow);
 });
 
+test("a large consecutive repeat threshold does not grow tool history", () => {
+	const detector = makeDetector({ repeatToolThreshold: 100_000 });
+	for (let index = 0; index < 50; index += 1) {
+		detector.recordToolCall(record("read", index));
+	}
+	assert.equal(detector.snapshot().toolHistoryLength, 9);
+});
+
 test("ignoreTools bypasses detection without tripping", () => {
 	const detector = makeDetector({ ignoreTools: ["sleep"] });
 	const call = record("sleep", { ms: 1000 });
