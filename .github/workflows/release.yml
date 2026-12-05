@@ -17,11 +17,16 @@ jobs:
       # No dependency cache: a poisoned cache could alter what gets published.
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
+          # Deliberately no `registry-url`: setup-node would write an
+          # `_authToken=${NODE_AUTH_TOKEN}` line that expands to empty and makes
+          # npm skip the OIDC token exchange used by Trusted Publishing.
           node-version: "24"
-          registry-url: "https://registry.npmjs.org"
+      # Trusted Publishing needs npm >= 11.5.1; do not rely on the bundled one.
+      - name: Upgrade npm for Trusted Publishing
+        run: npm install --global npm@latest
       - run: npm ci
       - run: npm run verify
-      - name: Publish to npm
+      # No registry token: npm exchanges the job's OIDC identity for a
+      # short-lived publish credential (Trusted Publisher on npmjs.com).
+      - name: Publish with npm Trusted Publishing
         run: npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

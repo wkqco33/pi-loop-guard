@@ -142,4 +142,6 @@ npm run verify   # typecheck + format:check + tests
 - Releases are tag-driven: bump `version`, move the `CHANGELOG.md` entry from
   `Unreleased`, commit, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
   `.github/workflows/release.yml` publishes with provenance.
-- npm publishing requires 2FA; local `npm publish` needs `--otp`.
+- Publishing uses npm Trusted Publishing (OIDC) from `release.yml`; there is no
+  `NPM_TOKEN` secret. Do not publish locally. The Trusted Publisher entry on
+  npmjs.com must name this repository and the workflow file `release.yml`.
