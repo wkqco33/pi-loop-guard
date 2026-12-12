@@ -132,13 +132,15 @@ Comments explain **why**, never **what**. Rules:
 
 ## Verify before committing
 
+Use `npm` (not `pnpm`; `package-lock.json` is the lockfile):
+
 ```bash
 npm run verify   # typecheck + format:check + tests
 ```
 
 ## Commits and releases
 
-- Conventional commits: `feat:`, `fix:`, `perf:`, `docs:`, `test:`, `chore:`.
+- Conventional commits with English type prefix and Korean description (`feat(guard): ...`, `fix:`, `perf:`, `docs:`, `test:`, `chore:`).
 - Releases are tag-driven: bump `version`, move the `CHANGELOG.md` entry from
   `Unreleased`, commit, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
   `.github/workflows/release.yml` publishes with provenance.
