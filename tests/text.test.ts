@@ -8,7 +8,9 @@ import {
 	errorText,
 	normalizeErrorKey,
 	normalizeText,
+	normalizeToolInput,
 	stableJson,
+	summarizeErrorKey,
 	textFromContent,
 	toolSignature,
 } from "../src/text.ts";
@@ -53,6 +55,39 @@ test("toolSignature includes the tool name and never throws", () => {
 	assert.equal(toolSignature("bash", 1n), "bash:[unserializable]");
 });
 
+test("toolSignature masks volatile argument fields and dynamic tokens", () => {
+	assert.deepEqual(normalizeToolInput({ offset: 10, path: "a.ts" }), {
+		offset: "#",
+		path: "a.ts",
+	});
+	assert.equal(
+		toolSignature("read", { path: "a.ts", offset: 10, limit: 50 }),
+		toolSignature("read", { path: "a.ts", offset: 90, limit: 200 }),
+	);
+	assert.notEqual(
+		toolSignature("read", { path: "a.ts" }),
+		toolSignature("read", { path: "b.ts" }),
+	);
+	assert.equal(
+		toolSignature("bash", { command: "cat /tmp/run-1/log.txt" }),
+		toolSignature("bash", { command: "cat /tmp/run-2/log.txt" }),
+	);
+	assert.equal(
+		toolSignature("bash", {
+			command:
+				"run 123e4567-e89b-12d3-a456-426614174000 at 2026-09-12T11:00:00Z",
+		}),
+		toolSignature("bash", {
+			command:
+				"run 987fcdeb-51a2-43f7-9876-ba0987654321 at 2026-09-12T12:30:45Z",
+		}),
+	);
+	assert.deepEqual(normalizeToolInput([{ index: 1 }, [2]]), [
+		{ index: "#" },
+		[2],
+	]);
+});
+
 test("textFromContent reads strings, string arrays and text parts", () => {
 	assert.equal(textFromContent("hello"), "hello");
 	assert.equal(textFromContent(["a", "b"]), "a b");
@@ -91,6 +126,16 @@ test("normalizeErrorKey masks UUIDs, timestamps, and hex addresses", () => {
 	assert.ok(normalizeErrorKey("bash", err1).includes("#uuid#"));
 	assert.ok(normalizeErrorKey("bash", err1).includes("#time#"));
 	assert.ok(normalizeErrorKey("bash", err1).includes("#hex#"));
+});
+
+test("summarizeErrorKey strips the tool prefix and truncates", () => {
+	assert.equal(summarizeErrorKey("bash:boom"), "boom");
+	assert.equal(summarizeErrorKey("bash:"), "");
+	assert.equal(summarizeErrorKey("plain"), "plain");
+	const long = `bash:${"x".repeat(200)}`;
+	const summary = summarizeErrorKey(long);
+	assert.equal(summary.length, 80);
+	assert.ok(summary.endsWith("…"));
 });
 
 test("errorText prefers content, then details", () => {

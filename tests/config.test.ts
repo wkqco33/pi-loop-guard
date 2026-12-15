@@ -108,7 +108,7 @@ test("config file values are applied and env wins over the file", () => {
 			repeatToolThreshold: 5,
 		},
 	});
-	const files = configFileCandidates(dir, join(dir, "home"));
+	const files = configFileCandidates(dir, join(dir, "home"), true);
 	const fromFile = resolveConfig({ env: emptyEnv(), configFiles: files });
 	assert.equal(fromFile.mode, "observe");
 	assert.equal(fromFile.maxTurns, 30);
@@ -133,9 +133,35 @@ test("project config overrides global config", () => {
 	);
 	const config = resolveConfig({
 		env: emptyEnv(),
-		configFiles: configFileCandidates(dir, home),
+		configFiles: configFileCandidates(dir, home, true),
 	});
 	assert.equal(config.maxTurns, 5);
+});
+
+test("project config is ignored unless the project is trusted", () => {
+	const dir = tempConfigDir({
+		"loop-guard.json": { mode: "off", maxTurns: 50 },
+	});
+	const home = join(dir, "home");
+	const untrusted = resolveConfig({
+		env: emptyEnv(),
+		cwd: dir,
+		home,
+	});
+	assert.equal(untrusted.mode, DEFAULT_CONFIG.mode);
+	assert.equal(untrusted.maxTurns, DEFAULT_CONFIG.maxTurns);
+	assert.deepEqual(configFileCandidates(dir, home), [
+		join(home, ".pi", "loop-guard.json"),
+	]);
+
+	const trusted = resolveConfig({
+		env: emptyEnv(),
+		cwd: dir,
+		home,
+		projectTrusted: true,
+	});
+	assert.equal(trusted.mode, "off");
+	assert.equal(trusted.maxTurns, 50);
 });
 
 test("enabled:false is an alias for mode off", () => {
@@ -150,7 +176,7 @@ test("malformed config files are ignored", () => {
 	assert.deepEqual(parseConfigFile('{"maxTurns": "many"}'), {});
 });
 
-test("cycle settings are clamped to sane values", () => {
+test("cycle settings below the minimum fall back to defaults", () => {
 	const config = resolveConfig({
 		env: {
 			[ENV_KEYS.cycleRepeats]: "1",
@@ -159,9 +185,46 @@ test("cycle settings are clamped to sane values", () => {
 		},
 		configFiles: [],
 	});
-	assert.equal(config.cycleRepeats, 2);
-	assert.equal(config.maxCycleLength, 2);
-	assert.equal(config.frequencyWindowSize, 2);
+	assert.equal(config.cycleRepeats, DEFAULT_CONFIG.cycleRepeats);
+	assert.equal(config.maxCycleLength, DEFAULT_CONFIG.maxCycleLength);
+	assert.equal(config.frequencyWindowSize, DEFAULT_CONFIG.frequencyWindowSize);
+});
+
+test("tool threshold overrides below 2 are rejected", () => {
+	assert.deepEqual(parseConfigFile('{"toolThresholdOverrides": {"bash": 1}}'), {
+		toolThresholdOverrides: {},
+	});
+	const fromEnv = resolveConfig({
+		env: { [ENV_KEYS.toolThresholdOverrides]: "bash=1,read=2" },
+		configFiles: [],
+	});
+	assert.deepEqual(fromEnv.toolThresholdOverrides, { read: 2 });
+});
+
+test("a frequency threshold above the window is clamped with a warning", () => {
+	const warnings: string[] = [];
+	const config = resolveConfig({
+		env: {
+			[ENV_KEYS.repeatFrequencyThreshold]: "20",
+			[ENV_KEYS.frequencyWindowSize]: "5",
+		},
+		configFiles: [],
+		warnings,
+	});
+	assert.equal(config.repeatFrequencyThreshold, 5);
+	assert.equal(config.frequencyWindowSize, 5);
+	assert.deepEqual(warnings, ["frequency-threshold-clamped"]);
+
+	const noWarning: string[] = [];
+	resolveConfig({
+		env: {
+			[ENV_KEYS.repeatFrequencyThreshold]: "4",
+			[ENV_KEYS.frequencyWindowSize]: "10",
+		},
+		configFiles: [],
+		warnings: noWarning,
+	});
+	assert.deepEqual(noWarning, []);
 });
 
 test("ignoreTools and toolThresholdOverrides can be parsed from file and env", () => {
@@ -190,5 +253,5 @@ test("ignoreTools and toolThresholdOverrides can be parsed from file and env", (
 		},
 		configFiles: [],
 	});
-	assert.deepEqual(fromEnvJson.toolThresholdOverrides, { bash: 1 });
+	assert.deepEqual(fromEnvJson.toolThresholdOverrides, {});
 });

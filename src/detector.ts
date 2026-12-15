@@ -33,6 +33,19 @@ export interface ToolCallRecord {
 	signature: string;
 }
 
+/** Tools whose successful calls mean the agent changed state, breaking frequency streaks. */
+const STATE_CHANGING_TOOLS: ReadonlySet<string> = new Set([
+	"edit",
+	"write",
+	"apply_patch",
+	"multi_edit",
+	"create",
+	"delete",
+]);
+
+/** A per-tool override of 1 would abort on the first call, so clamp it to 2. */
+const MIN_TOOL_THRESHOLD = 2;
+
 export interface DetectorOptions {
 	repeatToolThreshold: number;
 	repeatErrorThreshold: number;
@@ -60,6 +73,7 @@ export class LoopDetector {
 	private lastToolSignature: string | undefined;
 	private consecutiveToolCalls = 0;
 	private lastErrorKey: string | undefined;
+	private lastErrorTool: string | undefined;
 	private consecutiveErrors = 0;
 	private lastAssistantText: string | undefined;
 	private consecutiveAssistantMessages = 0;
@@ -87,9 +101,11 @@ export class LoopDetector {
 			this.consecutiveToolCalls = 1;
 		}
 
-		const threshold =
+		const threshold = Math.max(
+			MIN_TOOL_THRESHOLD,
 			this.options.toolThresholdOverrides?.[record.toolName] ??
-			this.options.repeatToolThreshold;
+				this.options.repeatToolThreshold,
+		);
 
 		if (this.consecutiveToolCalls >= threshold) {
 			return {
@@ -103,28 +119,41 @@ export class LoopDetector {
 		return this.detectFrequency(record);
 	}
 
-	/** Record a failed tool execution. */
-	recordToolError(key: string): Detection | undefined {
+	/** Record a failed tool execution; ignored tools never affect the streak. */
+	recordToolError(key: string, toolName?: string): Detection | undefined {
+		const tool = toolName ?? key.split(":", 1)[0] ?? "";
+		if (this.options.ignoreTools?.includes(tool)) return undefined;
 		if (key === this.lastErrorKey) {
 			this.consecutiveErrors += 1;
 		} else {
 			this.lastErrorKey = key;
+			this.lastErrorTool = tool;
 			this.consecutiveErrors = 1;
 		}
 		if (this.consecutiveErrors >= this.options.repeatErrorThreshold) {
 			return {
 				kind: "error-repeat",
 				count: this.consecutiveErrors,
-				toolName: key.split(":", 1)[0],
+				toolName: tool,
 				errorKey: key,
 			};
 		}
 		return undefined;
 	}
 
-	/** Record a successful tool execution, which breaks an error streak. */
-	recordToolSuccess(): void {
+	/**
+	 * Record a successful tool execution. Only the tool that owns the current
+	 * error streak clears it, so an unrelated cheap success cannot hide a loop.
+	 */
+	recordToolSuccess(toolName?: string): void {
+		if (toolName !== undefined) {
+			if (this.options.ignoreTools?.includes(toolName)) return;
+			if (this.lastErrorTool !== undefined && this.lastErrorTool !== toolName) {
+				return;
+			}
+		}
 		this.lastErrorKey = undefined;
+		this.lastErrorTool = undefined;
 		this.consecutiveErrors = 0;
 	}
 
@@ -152,6 +181,7 @@ export class LoopDetector {
 		this.lastToolSignature = undefined;
 		this.consecutiveToolCalls = 0;
 		this.lastErrorKey = undefined;
+		this.lastErrorTool = undefined;
 		this.consecutiveErrors = 0;
 		this.lastAssistantText = undefined;
 		this.consecutiveAssistantMessages = 0;
@@ -210,7 +240,8 @@ export class LoopDetector {
 	}
 
 	/**
-	 * Match tool repetitions within the configured sliding window.
+	 * Match tool repetitions within the configured sliding window. State-changing
+	 * tools reset the count so productive edit -> read cycles do not trip.
 	 */
 	private detectFrequency(record: ToolCallRecord): Detection | undefined {
 		const freqThreshold = this.options.repeatFrequencyThreshold ?? 0;
@@ -219,7 +250,10 @@ export class LoopDetector {
 
 		const window = this.toolHistory.slice(-winSize);
 		let matchCount = 0;
-		for (const entry of window) {
+		for (let index = window.length - 1; index >= 0; index -= 1) {
+			const entry = window[index];
+			if (!entry) continue;
+			if (STATE_CHANGING_TOOLS.has(entry.toolName)) break;
 			if (entry.signature === record.signature) {
 				matchCount += 1;
 			}

@@ -39,10 +39,18 @@ pi -e npm:@wkqco33/pi-loop-guard
 | 실행 시간           | 한 실행에서 180초 초과         | 180초                    | 경고만          |
 
 도구 호출은 도구 이름과 인자의 결정적 직렬화를 함께 비교하므로 `read(a.ts)`와
-`read(b.ts)`는 서로 다른 호출입니다.
+`read(b.ts)`는 서로 다른 호출입니다. 다만 `offset`, `limit`, `cursor`, `page`,
+타임스탬프, 요청 ID 같은 가변 인자 필드와 문자열 안의 동적 토큰(UUID, 타임스탬프,
+16진수 주소, `/tmp` 경로)은 비교 전에 마스킹되므로, offset만 증가시키거나 새 임시
+파일을 만드는 루프도 반복으로 잡합니다.
+
+윈도우 빈도 검사는 상태를 바꾸는 도구(`edit`, `write`, `apply_patch` 등) 이후의
+반복만 계산합니다. 따라서 생산적인 `edit -> read -> edit -> read` 순환은 오탐하지
+않습니다.
 
 오류 키는 숫자, UUID, 타임스탬프, 16진수 포인터를 정규화하므로 가변 토큰이
-포함되어도 동일한 실패로 인식됩니다.
+포함되어도 동일한 실패로 인식됩니다. 알림에는 정규화 키 전체 대신 짧게 요약한
+오류 문구를 보여줍니다.
 
 turn 수와 실행 시간은 의도적으로 **소프트** 신호입니다. 진전이 있는 긴 작업은
 끝까지 진행됩니다. 하드 중단은 실제 반복 패턴에서만 발생합니다.
@@ -75,7 +83,10 @@ turn 수와 실행 시간은 의도적으로 **소프트** 신호입니다. 진�
 ### 설정 파일
 
 프로젝트에 `.pi/loop-guard.json`, 전역으로 `~/.pi/loop-guard.json`을 만들 수
-있습니다. 프로젝트 설정이 전역 설정을 덮어씁니다.
+있습니다. 프로젝트 설정은 pi가 해당 프로젝트를 신뢰한다고 보고할 때만 전역 설정을
+덮어씁니다(pi의 `/trust` 및 프로젝트 신뢰 설정 참고). 신뢰하지 않는 저장소에서는
+프로젝트 설정 파일을 무시하므로, 저장소에 커밋된 설정이 임계값을 몰래 바꾸거나
+가드를 끌 수 없습니다.
 
 ```json
 {
@@ -99,8 +110,10 @@ turn 수와 실행 시간은 의도적으로 **소프트** 신호입니다. 진�
 숫자 설정은 정수만 받습니다. `turnTimeoutMs`와 `repeatFrequencyThreshold`는
 `0`으로 각 신호를 끌 수 있습니다. 최대값은 각각 2,147,483,647ms,
 JavaScript의 안전한 정수 한도입니다. `cycleRepeats`와 `maxCycleLength`는
-최대 64, `frequencyWindowSize`는 최대 4,096입니다. 범위를 벗어난 값은
-무시됩니다.
+2..64, `frequencyWindowSize`는 2..4,096입니다. `toolThresholdOverrides` 값이
+2 미만이면 무시되므로 도구 호출 한 번으로 하드 중단되지 않습니다. 범위를 벗어난
+값은 무시됩니다. `repeatFrequencyThreshold`가 `frequencyWindowSize`보다 크면
+윈도우 크기로 제한하고 경고를 표시합니다.
 
 ### 환경 변수
 
@@ -140,15 +153,17 @@ export PI_LOOP_GUARD_REPEAT_ASSISTANT=2
 
 1. `before_agent_start`에서 시스템 프롬프트에 "반복하지 말고 막힌 점을 보고하라"는
    짧은 힌트를 덧붙입니다.
-2. `tool_call`에서 `toolName + stableJson(input)` 서명을 다이제스트로 기록하고 연속
-   반복과 순환 패턴을 확인합니다.
-3. `tool_execution_end`에서 연속 동일 실패를 추적하고, 성공하면 streak를
-   초기화합니다.
+2. `tool_call`에서 가변 필드를 마스킹한 `toolName + stableJson(input)` 서명을
+   다이제스트로 기록하고 연속 반복과 순환 패턴을 확인합니다.
+3. `tool_execution_end`에서 연속 동일 실패를 추적합니다. 같은 도구가 성공하면
+   streak를 초기화하고, 무시 목록의 도구는 streak에 영향을 주지 않습니다.
 4. `message_end`에서 최종 assistant 텍스트를 비교합니다.
-5. `turn_start`와 주기 타이머는 소프트 경고만 발생시킵니다.
-6. 하드 중단 시 실행을 abort하고 도구 호출을
+5. `turn_start`와 주기 타이머는 소프트 경고만 발생시킵니다. `off` 모드로 보낸
+   시간은 실행 시간 타이머에서 제외됩니다.
+6. `observe` 모드에서는 같은 감지 streak를 매 호출마다가 아니라 한 번만 알립니다.
+7. 하드 중단 시 실행을 abort하고 도구 호출을
    `{ block: true, terminate: true }`로 차단합니다.
-7. `agent_settled`와 `session_shutdown`에서 타이머와 카운터를 정리합니다.
+8. `agent_settled`와 `session_shutdown`에서 타이머와 카운터를 정리합니다.
 
 탐지 로직(`src/detector.ts`)은 pi 의존성이 없는 순수 모듈이라 단위 테스트로
 철저히 검증됩니다.
@@ -167,7 +182,7 @@ export PI_LOOP_GUARD_REPEAT_ASSISTANT=2
 ```bash
 npm install
 npm run verify        # typecheck + format:check + 테스트
-npm run coverage      # src/ 100% 라인 커버리지
+npm run coverage      # 로컬 지표: src/ 라인 커버리지 리포트 (목표 100%)
 npm run bench         # 핫패스 마이크로 벤치마크
 npm run pack:check
 ```

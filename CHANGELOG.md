@@ -6,6 +6,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-15
+
+### Added
+
+- 프로젝트 `.pi/loop-guard.json`은 pi가 해당 프로젝트를 신뢰할 때만 적용합니다. 신뢰하지 않는 저장소의 설정이 가드를 끄거나 임계값을 바꿀 수 없습니다.
+- 도구 인자의 가변 필드(`offset`, `limit`, `cursor`, `page`, 타임스탬프, 요청 ID)와 동적 토큰(UUID, 타임스탬프, 16진수, `/tmp` 경로)을 비교 전에 마스킹해 가변 인자 루프를 감지합니다.
+
+### Changed
+
+- 윈도우 빈도 감지는 상태를 바꾸는 도구(`edit`, `write` 등) 이후의 반복만 계산해 생산적인 `edit -> read` 순환의 오탐을 줄입니다.
+- 오류 반복 알림은 정규화 키 전체 대신 도구 접두사를 제거한 짧은 요약을 표시합니다.
+- 오류 streak는 실패한 도구가 성공할 때만 초기화됩니다.
+- `ignoreTools` 처리는 탐지기 단일 소유로 일원화했습니다.
+- `observe` 모드에서는 같은 감지 streak를 한 번만 알립니다.
+- `off` 모드로 보낸 시간은 경과 시간 경고에서 제외됩니다.
+
+### Fixed
+
+- `toolThresholdOverrides` 값 2 미만은 무시해 도구 호출 한 번으로 실행이 중단되지 않습니다.
+- `cycleRepeats`, `maxCycleLength`, `frequencyWindowSize`의 최소값(2) 미만 값은 암묵적으로 보정하지 않고 무시합니다.
+- `repeatFrequencyThreshold`가 `frequencyWindowSize`보다 크면 윈도우 크기로 제한하고 경고를 표시합니다.
+- 감지 종류 설명에 exhaustiveness 검사를 추가했습니다.
+
 ## [0.3.0] - 2026-11-23
 
 ### Changed
@@ -63,6 +86,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Formatting is enforced by oxfmt (`.oxfmtrc.json`, `.editorconfig`) and checked
   in CI.
 
+[0.4.0]: https://github.com/wkqco33/pi-loop-guard/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/wkqco33/pi-loop-guard/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/wkqco33/pi-loop-guard/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/wkqco33/pi-loop-guard/releases/tag/v0.1.0

@@ -32,10 +32,70 @@ export function stableJson(value: unknown): string {
 	return stableJsonAt(value, 0);
 }
 
+const UUID_REGEX =
+	/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const ISO_DATE_REGEX =
+	/\d{4}-\d{2}-\d{2}[t\s]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:z|[+-]\d{2}:?\d{2})?/gi;
+const HEX_ADDR_REGEX = /0x[0-9a-f]+/gi;
+const DIGITS_REGEX = /\d+/g;
+const TEMP_PATH_REGEX = /\/(?:private\/)?(?:var\/)?tmp\/[^\s"'`\\]+/g;
+
+/** Argument keys whose values are expected to vary between otherwise identical calls. */
+const VOLATILE_ARG_KEYS = new Set([
+	"offset",
+	"limit",
+	"cursor",
+	"page",
+	"index",
+	"timestamp",
+	"time",
+	"now",
+	"nonce",
+	"requestId",
+	"sessionId",
+]);
+
+const VOLATILE_MARKER = "#";
+
+function normalizeVolatileString(value: string): string {
+	return value
+		.replace(UUID_REGEX, "#uuid#")
+		.replace(ISO_DATE_REGEX, "#time#")
+		.replace(HEX_ADDR_REGEX, "#hex#")
+		.replace(TEMP_PATH_REGEX, "/tmp/#");
+}
+
+function normalizeVolatileValue(value: unknown, depth: number): unknown {
+	if (depth >= MAX_JSON_DEPTH) return "[deep]";
+	if (typeof value === "string") return normalizeVolatileString(value);
+	if (Array.isArray(value)) {
+		return value.map((entry) => normalizeVolatileValue(entry, depth + 1));
+	}
+	if (value && typeof value === "object") {
+		const record = value as Record<string, unknown>;
+		const normalized: Record<string, unknown> = {};
+		for (const key of Object.keys(record)) {
+			normalized[key] = VOLATILE_ARG_KEYS.has(key)
+				? VOLATILE_MARKER
+				: normalizeVolatileValue(record[key], depth + 1);
+		}
+		return normalized;
+	}
+	return value;
+}
+
+/**
+ * Mask volatile argument fields and dynamic tokens so a loop that changes only
+ * offsets, counters, timestamps or temp paths still shares one signature.
+ */
+export function normalizeToolInput(input: unknown): unknown {
+	return normalizeVolatileValue(input, 0);
+}
+
 /** Comparison signature for a tool call. Never throws, whatever the input. */
 export function toolSignature(toolName: string, input: unknown): string {
 	try {
-		return `${toolName}:${stableJson(input)}`;
+		return `${toolName}:${stableJson(normalizeToolInput(input))}`;
 	} catch {
 		return `${toolName}:[unserializable]`;
 	}
@@ -61,13 +121,6 @@ export function normalizeText(value: string): string {
 	return value.replace(/\s+/g, " ").trim().slice(0, 4000);
 }
 
-const UUID_REGEX =
-	/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
-const ISO_DATE_REGEX =
-	/\d{4}-\d{2}-\d{2}[t\s]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:z|[+-]\d{2}:?\d{2})?/gi;
-const HEX_ADDR_REGEX = /0x[0-9a-f]+/gi;
-const DIGITS_REGEX = /\d+/g;
-
 /**
  * Error key that groups near-identical failures: dynamic tokens like UUIDs,
  * timestamps, hex addresses, and digits collapse so transient differences
@@ -82,6 +135,14 @@ export function normalizeErrorKey(toolName: string, text: string): string {
 		.replace(DIGITS_REGEX, "#")
 		.slice(0, 300);
 	return `${toolName}:${normalized}`;
+}
+
+/** Short display summary of a normalized error key, tool prefix removed. */
+export function summarizeErrorKey(key: string, maxLength = 80): string {
+	const separator = key.indexOf(":");
+	const body = (separator >= 0 ? key.slice(separator + 1) : key).trim();
+	if (body.length <= maxLength) return body;
+	return `${body.slice(0, maxLength - 1)}…`;
 }
 
 /** Best-effort error text from a `tool_execution_end` result. */

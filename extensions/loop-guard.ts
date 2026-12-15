@@ -36,6 +36,9 @@ interface State {
 	tripped: boolean;
 	timer: ReturnType<typeof setTimeout> | undefined;
 	lastTurnWarnAt: number | undefined;
+	ctx: ExtensionContext | undefined;
+	pausedAt: number | undefined;
+	observedKey: string | undefined;
 }
 
 function createState(): State {
@@ -45,13 +48,19 @@ function createState(): State {
 		tripped: false,
 		timer: undefined,
 		lastTurnWarnAt: undefined,
+		ctx: undefined,
+		pausedAt: undefined,
+		observedKey: undefined,
 	};
 }
 
 export default function loopGuard(pi: ExtensionAPI): void {
-	const config: LoopGuardConfig = resolveConfig();
+	const config: LoopGuardConfig = resolveConfig({ projectTrusted: false });
 	let detector = new LoopDetector(config);
 	let state: State | undefined;
+	let modeOverride: Mode | undefined;
+	let appliedConfigKey: string | undefined;
+	const reportedWarnings = new Set<string>();
 
 	const dictionary = (): Messages => messages(config.locale);
 
@@ -61,6 +70,29 @@ export default function loopGuard(pi: ExtensionAPI): void {
 		level: "info" | "warning" | "error" = "warning",
 	): void => {
 		if (ctx.hasUI) ctx.ui.notify(`LoopGuard: ${message}`, level);
+	};
+
+	/** Apply project config only once pi reports the project as trusted. */
+	const refreshConfig = (ctx: ExtensionContext): void => {
+		const trusted = ctx.isProjectTrusted();
+		const key = `${trusted ? "trusted" : "untrusted"}:${ctx.cwd}`;
+		if (key === appliedConfigKey) return;
+		appliedConfigKey = key;
+		const warnings: string[] = [];
+		const resolved = resolveConfig({
+			cwd: ctx.cwd,
+			projectTrusted: trusted,
+			warnings,
+		});
+		Object.assign(config, resolved);
+		if (modeOverride) config.mode = modeOverride;
+		for (const warning of warnings) {
+			if (reportedWarnings.has(warning)) continue;
+			reportedWarnings.add(warning);
+			if (warning === "frequency-threshold-clamped") {
+				notify(ctx, dictionary().frequencyThresholdClamped, "warning");
+			}
+		}
 	};
 
 	const clearTimer = (): void => {
@@ -82,7 +114,7 @@ export default function loopGuard(pi: ExtensionAPI): void {
 	};
 
 	// Elapsed time is a soft signal: warn periodically, never abort.
-	const armTimer = (ctx: ExtensionContext): void => {
+	const armTimer = (): void => {
 		if (
 			!state ||
 			state.tripped ||
@@ -90,14 +122,38 @@ export default function loopGuard(pi: ExtensionAPI): void {
 			config.turnTimeoutMs <= 0
 		)
 			return;
+		const ctx = state.ctx;
+		if (!ctx) return;
 		const interval = Math.max(config.turnTimeoutMs, MIN_TIMER_INTERVAL_MS);
-		state.timer = setTimeout(() => {
-			if (!state || state.tripped || config.mode === "off") return;
-			const elapsedSec = Math.round((Date.now() - state.startedAt) / 1000);
-			notify(ctx, dictionary().elapsedWarning(elapsedSec, interval), "warning");
-			armTimer(ctx);
+		const runState = state;
+		runState.timer = setTimeout(() => {
+			if (state !== runState || runState.tripped || config.mode === "off") {
+				return;
+			}
+			const timerCtx = runState.ctx;
+			if (!timerCtx) return;
+			const elapsedSec = Math.round((Date.now() - runState.startedAt) / 1000);
+			notify(
+				timerCtx,
+				dictionary().elapsedWarning(elapsedSec, interval),
+				"warning",
+			);
+			armTimer();
 		}, interval);
-		state.timer.unref?.();
+		runState.timer.unref?.();
+	};
+
+	const pauseTimer = (): void => {
+		clearTimer();
+		if (state && state.pausedAt === undefined) state.pausedAt = Date.now();
+	};
+
+	const resumeTimer = (): void => {
+		if (state && state.pausedAt !== undefined) {
+			state.startedAt += Date.now() - state.pausedAt;
+			state.pausedAt = undefined;
+		}
+		armTimer();
 	};
 
 	/** Hard stop: mark tripped, clear the timer, notify, and abort the run. */
@@ -115,6 +171,18 @@ export default function loopGuard(pi: ExtensionAPI): void {
 		}
 	};
 
+	/** Report an observe-mode detection once per streak so it cannot flood the UI. */
+	const reportObserve = (
+		ctx: ExtensionContext,
+		detection: Detection,
+		reason: string,
+	): void => {
+		const key = `${detection.kind}:${detection.toolName ?? ""}:${detection.pattern ?? ""}`;
+		if (state?.observedKey === key) return;
+		if (state) state.observedKey = key;
+		notify(ctx, `${reason} ${dictionary().observeSuffix}`, "info");
+	};
+
 	/**
 	 * Shared handling for non-tool-call detections. Returns true when the run was
 	 * hard-stopped. In observe mode the detection is reported but never acted on.
@@ -125,14 +193,15 @@ export default function loopGuard(pi: ExtensionAPI): void {
 	): boolean => {
 		const reason = describeDetection(dictionary(), detection);
 		if (config.mode === "observe") {
-			notify(ctx, `${reason} ${dictionary().observeSuffix}`, "info");
+			reportObserve(ctx, detection, reason);
 			return false;
 		}
 		trip(ctx, reason);
 		return true;
 	};
 
-	pi.on("before_agent_start", async (event) => {
+	pi.on("before_agent_start", async (event, ctx) => {
+		refreshConfig(ctx);
 		if (config.mode === "off") return;
 		return {
 			systemPrompt: `${event.systemPrompt}\n\n${dictionary().systemPrompt}`,
@@ -140,11 +209,14 @@ export default function loopGuard(pi: ExtensionAPI): void {
 	});
 
 	pi.on("agent_start", async (_event, ctx) => {
+		refreshConfig(ctx);
 		clearTimer();
 		detector.reset();
 		state = createState();
+		state.ctx = ctx;
+		if (config.mode === "off") state.pausedAt = Date.now();
 		updateStatus(ctx);
-		armTimer(ctx);
+		armTimer();
 	});
 
 	pi.on("turn_start", async (event, ctx) => {
@@ -169,7 +241,6 @@ export default function loopGuard(pi: ExtensionAPI): void {
 
 	pi.on("tool_call", async (event, ctx) => {
 		if (!state || state.tripped || config.mode === "off") return;
-		if (config.ignoreTools.includes(event.toolName)) return;
 		// Keep a fixed-size digest because the signature embeds the full arguments.
 		const signature = digestSignature(
 			toolSignature(event.toolName, event.input),
@@ -183,7 +254,7 @@ export default function loopGuard(pi: ExtensionAPI): void {
 
 		const reason = describeDetection(dictionary(), detection);
 		if (config.mode === "observe") {
-			notify(ctx, `${reason} ${dictionary().observeSuffix}`, "info");
+			reportObserve(ctx, detection, reason);
 			return;
 		}
 		trip(ctx, reason);
@@ -192,15 +263,15 @@ export default function loopGuard(pi: ExtensionAPI): void {
 
 	pi.on("tool_execution_end", async (event, ctx) => {
 		if (!state || state.tripped || config.mode === "off") return;
-		if (config.ignoreTools.includes(event.toolName)) return;
 		if (!event.isError) {
-			detector.recordToolSuccess();
+			detector.recordToolSuccess(event.toolName);
 			return;
 		}
 		const message = errorText(event.result);
 		if (!message) return;
 		const detection = detector.recordToolError(
 			normalizeErrorKey(event.toolName, message),
+			event.toolName,
 		);
 		if (!detection) return;
 		handleDetection(ctx, detection);
@@ -238,13 +309,15 @@ export default function loopGuard(pi: ExtensionAPI): void {
 			return filtered.length > 0 ? filtered : null;
 		},
 		handler: async (args, ctx) => {
+			refreshConfig(ctx);
 			const command = args.trim().toLowerCase();
 
 			if ((MODE_OPTIONS as readonly string[]).includes(command)) {
 				const previous = config.mode;
 				config.mode = command as Mode;
-				if (config.mode === "off") clearTimer();
-				else if (previous === "off") armTimer(ctx);
+				modeOverride = config.mode;
+				if (config.mode === "off") pauseTimer();
+				else if (previous === "off") resumeTimer();
 				notify(ctx, dictionary().modeChanged(config.mode), "info");
 				if (state) updateStatus(ctx);
 				return;
@@ -258,8 +331,11 @@ export default function loopGuard(pi: ExtensionAPI): void {
 					state.turnCount = 0;
 					state.startedAt = Date.now();
 					state.lastTurnWarnAt = undefined;
+					state.observedKey = undefined;
+					state.pausedAt = config.mode === "off" ? Date.now() : undefined;
+					state.ctx = ctx;
 					updateStatus(ctx);
-					armTimer(ctx);
+					armTimer();
 				}
 				notify(ctx, dictionary().resetDone, "info");
 				return;

@@ -40,10 +40,19 @@ Reload a running pi session with `/reload`, or restart pi.
 | Elapsed time                | > 180 s in a run               | 180 s                            | warn only         |
 
 Tool calls are compared by tool name **and** a deterministic serialization of the
-arguments, so `read(a.ts)` and `read(b.ts)` are different calls.
+arguments, so `read(a.ts)` and `read(b.ts)` are different calls. Volatile
+argument fields (`offset`, `limit`, `cursor`, `page`, timestamps, request IDs) and
+dynamic tokens in string values (UUIDs, timestamps, hex addresses, `/tmp` paths)
+are masked before comparison, so a loop that only advances an offset or writes a
+fresh temp file is still recognised.
+
+Window frequency only counts repeats since the last state-changing tool
+(`edit`, `write`, `apply_patch`, …), so a productive `edit -> read -> edit -> read`
+cycle is not misread as a loop.
 
 Error keys are normalized (digits collapsed, UUIDs, timestamps, and hex pointers
-masked), so dynamic tokens share a key.
+masked), so dynamic tokens share a key. Notifications show a short display
+summary of the error rather than the full normalized key.
 
 Turn count and elapsed time are deliberately **soft**: a long run that keeps
 making progress is allowed to finish. Only genuine repeat patterns hard-stop.
@@ -76,7 +85,10 @@ signal on your workloads.
 ### Config file
 
 Create `.pi/loop-guard.json` in your project (or `~/.pi/loop-guard.json` globally).
-Project settings override global settings.
+Project settings override global settings only when pi reports the project as
+trusted (see pi's `/trust` and project trust settings). In an untrusted
+repository the project file is ignored, so a checked-in config cannot silently
+change thresholds or switch the guard off.
 
 ```json
 {
@@ -99,9 +111,11 @@ Project settings override global settings.
 `"enabled": false` is accepted as an alias for `"mode": "off"`.
 Numeric settings accept integers. Setting `turnTimeoutMs` or
 `repeatFrequencyThreshold` to `0` disables that signal. The timer accepts up to
-2,147,483,647 ms, `cycleRepeats` and `maxCycleLength` accept up to 64, and
-`frequencyWindowSize` accepts up to 4,096. Values outside these bounds are
-ignored.
+2,147,483,647 ms, `cycleRepeats` and `maxCycleLength` accept 2..64, and
+`frequencyWindowSize` accepts 2..4,096. `toolThresholdOverrides` entries below 2
+are ignored, so one tool call can never trip a hard stop. Values outside these
+bounds are ignored. If `repeatFrequencyThreshold` is larger than
+`frequencyWindowSize`, it is clamped to the window size and a warning is shown.
 
 ### Environment variables
 
@@ -141,15 +155,19 @@ built-in defaults  <  config file  <  environment variables  <  /loop-guard comm
 
 1. `before_agent_start` appends a short "don't loop, report blockers" hint to the
    system prompt.
-2. `tool_call` records a digested `toolName + stableJson(input)` signature and
-   checks for consecutive repeats and repeating cycles.
-3. `tool_execution_end` tracks consecutive identical failures; any success clears
-   the streak.
+2. `tool_call` records a digested `toolName + stableJson(input)` signature with
+   volatile fields masked and checks for consecutive repeats and repeating
+   cycles.
+3. `tool_execution_end` tracks consecutive identical failures. A success from the
+   same tool clears the streak; ignored tools never affect it.
 4. `message_end` compares finalized assistant text.
-5. `turn_start` and a periodic timer emit soft warnings only.
-6. On a hard stop the run is aborted and the tool call is blocked with
+5. `turn_start` and a periodic timer emit soft warnings only; time spent in
+   `off` mode is excluded from the elapsed timer.
+6. In `observe` mode each detection streak is reported once instead of on every
+   repeated call.
+7. On a hard stop the run is aborted and the tool call is blocked with
    `{ block: true, terminate: true }`.
-7. `agent_settled` and `session_shutdown` clear timers and counters.
+8. `agent_settled` and `session_shutdown` clear timers and counters.
 
 The detector itself (`src/detector.ts`) is pure and has no pi dependency, which is
 why it is exhaustively unit-tested.
@@ -168,7 +186,7 @@ why it is exhaustively unit-tested.
 ```bash
 npm install
 npm run verify        # typecheck + format:check + tests
-npm run coverage      # 100% line coverage on src/
+npm run coverage      # local metric: line coverage report for src/ (target 100%)
 npm run bench         # hot-path micro-benchmarks
 npm run pack:check
 ```

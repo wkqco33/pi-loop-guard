@@ -47,7 +47,7 @@ test("describeDetection renders every detection kind", () => {
 			toolName: "bash",
 			errorKey: "bash:boom",
 		}),
-		"identical bash error repeated 3 times: bash:boom",
+		"identical bash error repeated 3 times: boom",
 	);
 	assert.equal(
 		describeDetection(dictionary, {
@@ -106,6 +106,23 @@ test("describeDetection tolerates missing optional fields", () => {
 			"tool",
 		),
 	);
+});
+
+test("describeDetection truncates long error text and flags unknown kinds", () => {
+	const dictionary = messages("en");
+	const longSummary = describeDetection(dictionary, {
+		kind: "error-repeat",
+		count: 2,
+		toolName: "bash",
+		errorKey: `bash:${"y".repeat(300)}`,
+	});
+	assert.ok(longSummary.endsWith("…"));
+	assert.ok(longSummary.length < 130);
+	const unknown = describeDetection(dictionary, {
+		kind: "bogus" as never,
+		count: 1,
+	});
+	assert.ok(unknown.startsWith("unknown detection:"));
 });
 
 test("status lines reflect the active config", () => {

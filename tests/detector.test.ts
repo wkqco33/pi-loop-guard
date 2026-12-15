@@ -121,6 +121,52 @@ test("a successful tool execution clears the error streak", () => {
 	assert.equal(detector.snapshot().consecutiveErrors, 1);
 });
 
+test("only a success from the failing tool clears the error streak", () => {
+	const detector = makeDetector();
+	const failure = record("bash", { command: "false" });
+	detector.recordToolCall(failure);
+	detector.recordToolError("bash:boom", "bash");
+	detector.recordToolError("bash:boom", "bash");
+	detector.recordToolSuccess("read");
+	assert.equal(detector.snapshot().consecutiveErrors, 2);
+	const detection = detector.recordToolError("bash:boom", "bash");
+	assert.equal(detection?.kind, "error-repeat");
+	assert.equal(detection?.toolName, "bash");
+});
+
+test("ignored tools never affect error streaks", () => {
+	const detector = makeDetector({ ignoreTools: ["sleep"] });
+	for (let index = 0; index < 5; index += 1) {
+		assert.equal(detector.recordToolError("sleep:timeout"), undefined);
+		assert.equal(detector.recordToolError("sleep:timeout", "sleep"), undefined);
+	}
+	assert.equal(detector.snapshot().consecutiveErrors, 0);
+});
+
+test("a per-tool override below 2 is clamped to 2", () => {
+	const detector = makeDetector({ toolThresholdOverrides: { bash: 1 } });
+	const call = record("bash", { command: "ls" });
+	assert.equal(detector.recordToolCall(call), undefined);
+	const detection = detector.recordToolCall(call);
+	assert.equal(detection?.kind, "tool-repeat");
+	assert.equal(detection?.count, 2);
+});
+
+test("a state-changing tool breaks a tool-frequency streak", () => {
+	const detector = makeDetector({
+		repeatToolThreshold: 5,
+		repeatFrequencyThreshold: 3,
+		frequencyWindowSize: 10,
+	});
+	const target = record("read", { path: "a.ts" });
+	const editor = (index: number) => record("edit", { n: index });
+	for (let index = 0; index < 4; index += 1) {
+		assert.equal(detector.recordToolCall(target), undefined);
+		assert.equal(detector.recordToolCall(editor(index)), undefined);
+	}
+	assert.equal(detector.recordToolCall(target), undefined);
+});
+
 test("consecutive identical assistant responses trip", () => {
 	const detector = makeDetector();
 	assert.equal(detector.recordAssistantText("same"), undefined);

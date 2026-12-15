@@ -4,6 +4,7 @@
  */
 
 import type { Detection } from "./detector.ts";
+import { summarizeErrorKey } from "./text.ts";
 import type { Locale, LoopGuardConfig, Mode } from "./types.ts";
 
 export interface Messages {
@@ -28,6 +29,7 @@ export interface Messages {
 	inspectEmpty: string;
 	inspectHistory: (tools: readonly string[]) => string;
 	unknownCommand: (arg: string) => string;
+	frequencyThresholdClamped: string;
 	help: string;
 }
 
@@ -62,6 +64,8 @@ const en: Messages = {
 	inspectHistory: (tools) =>
 		`recent tool calls (${tools.length}): ${tools.join(" -> ")}`,
 	unknownCommand: (arg) => `unknown option "${arg}"`,
+	frequencyThresholdClamped:
+		"repeatFrequencyThreshold exceeds frequencyWindowSize; clamped to the window size",
 	help: "usage: /loop-guard [on|off|observe|reset|status|inspect]",
 };
 
@@ -95,6 +99,8 @@ const ko: Messages = {
 	inspectHistory: (tools) =>
 		`최근 도구 호출 (${tools.length}건): ${tools.join(" -> ")}`,
 	unknownCommand: (arg) => `알 수 없는 옵션 "${arg}"`,
+	frequencyThresholdClamped:
+		"repeatFrequencyThreshold가 frequencyWindowSize보다 커서 윈도우 크기로 제한했습니다",
 	help: "사용법: /loop-guard [on|off|observe|reset|status|inspect]",
 };
 
@@ -131,9 +137,13 @@ export function describeDetection(
 			return dictionary.errorRepeat(
 				detection.toolName ?? "tool",
 				detection.count,
-				(detection.errorKey ?? "").slice(0, 180),
+				summarizeErrorKey(detection.errorKey ?? "") || "?",
 			);
 		case "assistant-repeat":
 			return dictionary.assistantRepeat(detection.count);
+		default: {
+			const unexpected: never = detection.kind;
+			return `unknown detection: ${String(unexpected)}`;
+		}
 	}
 }
